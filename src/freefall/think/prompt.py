@@ -33,6 +33,7 @@ Rules:
 - Plan several commands only when every target is visible in this screenshot (for example: click a field, type, key enter).
 - After a command that opens a menu, dialog or page, write wait and stop. Never guess where unseen things will be.
 - End every reply with done, wait or watch. When your commands fully carry out the instruction (one click on a visible target; a search clicked, typed and submitted with \\n), end with done: do not wait to check the result.
+- For "when X appears, do Y": if X is not visible yet, reply watch with the region where X will appear, or the whole screen [0, 0, 1000, 1000] if you do not know where. Never reply done before Y is done.
 - If the instruction is already satisfied, reply done. If it is impossible, reply say <why>, then done."""
 
 

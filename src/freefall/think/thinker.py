@@ -54,6 +54,11 @@ class Watch:
     frame: Frame
     rect: tuple[int, int, int, int] | None  # x0, y0, x1, y1 in px; None = whole screen
     t: float = field(default_factory=now)
+    t_change: float | None = None  # when the region first changed (the call waits for the screen to settle)
+
+
+WATCH_NOTE = ("(You asked to be called when the watched region changed, and it just did. If the condition in the instruction "
+              "is now met, carry out the rest of the instruction. If it is not met yet, reply watch again; do not reply done.)")
 
 
 class Thinker:
@@ -201,12 +206,21 @@ class Thinker:
                 self._watch = None
             else:
                 _, latest = self.frames.peek()
-                if latest is not None and latest.seq != w.frame.seq:
+                if latest is not None and latest.seq != w.frame.seq and w.t_change is None:
                     r = w.rect or (0, 0, latest.width, latest.height)
                     if region_changed(w.frame, latest, *r):
+                        w.t_change = now()
+                        self.tel.instant("watch.changed", "infer", task=w.task.id)
+                if w.t_change is not None and latest is not None:
+                    # Let the change finish drawing before the model looks (a banner mid-paint, a page
+                    # half loaded): wait until the screen is quiet for settle_ms, at most 400 ms.
+                    quiet = now() - latest.t >= self.cfg.settle_ms / 1000
+                    if quiet or now() - w.t_change >= 0.4:
                         self._watch = None
                         self.tel.instant("watch.fired", "infer", task=w.task.id)
-                        self._start_call(w.task, mode="watch", note="(The watched region just changed.)")
+                        self._start_call(w.task, mode="watch", note=WATCH_NOTE)
+                    else:
+                        asyncio.get_running_loop().call_later(0.05, self.poke)
 
     # commit / speculation
     def _context_for(self, prev: Task | None) -> str:

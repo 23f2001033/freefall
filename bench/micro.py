@@ -54,6 +54,15 @@ def timeit(fn, n=30, warm=3) -> dict:
 
 def animated_window(stop: threading.Event) -> None:
     """A tiny window that repaints every frame, so DXGI always has a new frame to deliver."""
+    import gc
+
+    try:
+        _animated_window(stop)
+    finally:
+        gc.collect()  # free Tk objects on this thread, or Tcl aborts at exit ("deleted by the wrong thread")
+
+
+def _animated_window(stop: threading.Event) -> None:
     import tkinter as tk
 
     root = tk.Tk()

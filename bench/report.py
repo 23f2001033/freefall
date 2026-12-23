@@ -29,11 +29,18 @@ PRICE_IN, PRICE_OUT = 0.30 / 1e6, 2.50 / 1e6  # Gemini 3.5 Flash-Lite, $ per tok
 
 
 def load(pattern: str | None) -> list[dict]:
+    """Rows from every file matching the pattern(s) (several separated by ;).
+
+    A later file replaces earlier rows of the same scenario and agent, so a scenario that was
+    re-run (e.g. after a fix) is reported from its newest run only."""
     if not pattern:
         return []
-    rows = []
-    for p in sorted(glob.glob(pattern)):
-        rows += [json.loads(line) for line in Path(p).read_text().splitlines() if line.strip()]
+    rows: list[dict] = []
+    for pat in pattern.split(";"):
+        for p in sorted(glob.glob(pat.strip())):
+            new = [json.loads(line) for line in Path(p).read_text().splitlines() if line.strip()]
+            keys = {(r.get("scenario"), r.get("agent")) for r in new}
+            rows = [r for r in rows if (r.get("scenario"), r.get("agent")) not in keys] + new
     return rows
 
 

@@ -74,7 +74,7 @@ Twelve commands, two repeats each, identical audio for both modes ([bench/hearin
 
 Smart Turn commits about 400 ms sooner.
 - **Where it errs.** Its four premature commits are the 600–700 ms hesitations and the correction. In those cases the audio model hears a finished sentence, and the recognizer "completes" the fragment with an invented word, so the text gate cannot catch it.
-- **How the agent recovers.** Stitching (the second half continues the first task if nothing has executed yet), the barge-in hold, and the 200 ms grace window together keep a premature commit from turning into a wrong action. The *correction* scenario measures this end to end.
+- **How the agent recovers.** Stitching (the second half continues the first task if nothing has executed yet), the barge-in hold, and the 550 ms grace window together keep a premature commit from turning into a wrong action. The *correction* scenario measures this end to end.
 - **What the fixed timer misses.** It does not commit early on a 600 ms hesitation, but it does on the 700 ms one.
 
 ### Speech recognizer choice

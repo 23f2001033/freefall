@@ -60,7 +60,7 @@ const body = [
       "- **Execute while the model streams.** The model answers one command per line (`click [y, x] label`, `type \u2026`, `key enter`, `done`). Each line runs the moment its newline arrives, not when the reply ends.",
       "- **Keep the frame ready.** The newest screenshot is already captured, and usually already JPEG-encoded, when a call starts.",
       "- **Skip the model when it is not needed.** An unambiguous \u201cclick approve\u201d resolves through the Windows accessibility tree with no model call.",
-      "- **Warm transport.** One persistent HTTP/2 connection is opened at start-up and kept warm, so no handshake lands on the critical path.",
+      "- **Warm transport.** One persistent HTTP/2 connection is opened at start-up and kept warm with pings that cost no tokens or quota, so no handshake lands on the critical path.",
     ],
     `With a scripted model fixed at 450 ms to first token, speculation alone moves the median from ${v(N.pipeline_dispatch_nospec_p50_ms)} to ${v(N.pipeline_dispatch_full_p50_ms)} after the last word. Real-model results are in BENCHMARKS.md.`
   ),
@@ -101,7 +101,7 @@ const body = [
       "- **Text gate.** An utterance is unfinished if it ends in a function word (\u201cclick the\u201d), ends in a comma, colon or dash (the recogniser punctuates), or is only a condition so far (\u201cwhen the update banner appears\u201d).",
       "- **No re-decoding of silence.** The words are decoded once when the pause starts, and both turn checks reuse that text. A re-decode of trailing silence was what produced the invented words.",
       "- **Barge-in hold.** The moment voice resumes, the executor is held, before any word is recognised.",
-      "- **Grace window.** The first action of a task fires no earlier than 200 ms after the last word, so a too-early commit is caught while the user is still talking.",
+      "- **Grace window.** The first action of a task fires no earlier than 550 ms after the last word, so a too-early commit is caught while the user is still talking. It started at 200 ms; measured mid-sentence pauses of 360\u2013440 ms showed that was too short.",
       "- **Stitching.** If a hesitation still splits a command into two commits and nothing has executed yet, the second part continues the first instead of replacing it.",
     ],
     "The conditional instructions in the benchmark now commit exactly once. The remaining early commits come from deliberate 600\u2013700 ms mid-phrase pauses, and stitching recovers those at the agent level."

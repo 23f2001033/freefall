@@ -1,0 +1,2 @@
+{"scenario": "idle", "agent": "traditional", "seconds": 60.0, "calls": 0, "input_tokens": 0, "keepalives": 0, "frames_captured": 0, "frames_changed": 0, "significant_changes": 0, "cpu_pct_of_one_core": 4.3}
+{"scenario": "idle", "agent": "freefall", "seconds": 60.0, "calls": 0, "input_tokens": 0, "keepalives": 0, "frames_captured": 240, "frames_changed": 240, "significant_changes": 95, "cpu_pct_of_one_core": 49.0}

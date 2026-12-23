@@ -201,7 +201,7 @@ def utterance_audio(text: str) -> tuple[np.ndarray, int]:
     return np.concatenate([lead, a[:end], tail]), len(lead) + end
 
 
-PACE_SLOTS = 10  # free-tier quota: start every trial with at least this many request slots free
+PACE_SLOTS = 8  # free-tier quota: start every trial with at least this many request slots free
 
 
 async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial: Trial) -> dict:

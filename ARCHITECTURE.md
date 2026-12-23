@@ -54,7 +54,7 @@ The user says "click the green approve button". In order:
 3. **Speculation.** When a partial has been unchanged for 120 ms, contains a command verb and does not look unfinished, the thinker starts a model call on it. It uses the newest frame, whose JPEG was usually already encoded when the screen last settled. The commands that stream back are **buffered, not executed**.
 4. **Last word.** Two silent VAD windows (64 ms) mark a pause, and everything said so far is decoded at once (~55 ms). At 100 ms of silence, the Smart Turn classifier judges the audio (~45 ms). A text-side gate rejects obviously unfinished text ("click the…", "when the banner appears,"). If the turn is complete, the intent is **committed**, typically 150–250 ms after the last word.
 5. **Adoption.** If the committed words equal the speculated words (after normalisation), the in-flight call is adopted and its buffered commands are released. Otherwise it is cancelled and a fresh call starts on the final text.
-6. **Execute.** The first action fires no earlier than 200 ms after the last word (the grace window). The guard compares the 112×56 px patch around the target in the planned frame with the newest frame (~0.1 ms). If the patch is unchanged, SendInput fires (~0.15 ms).
+6. **Execute.** The first action fires no earlier than 550 ms after the last word (the grace window). The guard compares the 112×56 px patch around the target in the planned frame with the newest frame (~0.1 ms). If the patch is unchanged, SendInput fires (~0.15 ms).
 
 For an unambiguous command ("click approve") whose label matches exactly one accessibility element, step 3 is skipped entirely: the click resolves locally with no model call.
 
@@ -111,7 +111,7 @@ There are several layers, so a half-finished sentence is never executed:
 4. **Supersede.** A new commit cancels the previous task, its in-flight model calls and its queued commands. Every command carries its task, so a late line from an old stream is dropped at the executor.
 5. **Correction context.** "Click export, no wait, click archive" is one utterance. The prompt tells the model to follow the final intent. If the correction arrives as a separate utterance, the model gets the previous instruction as context.
 6. **Stitching.** A long hesitation ("click the… [700 ms] …archive button") can still produce two commits. If the first task has not acted yet, the second utterance continues it instead of replacing it.
-7. **Grace window.** The first action of a task never fires sooner than 200 ms after the last word. If end of turn was declared too early, the user is still talking inside that window, and the barge-in hold catches it. The window costs nothing whenever the model takes longer than 200 ms, which is almost always.
+7. **Grace window.** The first action of a task never fires sooner than 550 ms after the last word. If end of turn was declared too early, the user is still talking inside that window, and the barge-in hold catches it. The number is measured: mid-sentence comma pauses in the benchmark voice are 360–440 ms, and the barge-in hold needs about 60 ms to see speech resume. It was 200 ms until the first real-model pilot, where "click filter, no wait, click reports" clicked Filter through the accessibility fast path inside such a pause. The window costs nothing whenever the model is needed (its reply takes longer); it only delays fast-path clicks.
 
 ### Q4. Stay continuously aware without burning inference credits
 
@@ -140,7 +140,8 @@ Each choice is the production-grade option for this machine: Windows 11, i5-1240
 | Speech recognition | NVIDIA Parakeet TDT 110M (int8, sherpa-onnx), re-decoded incrementally | Measured against the alternatives (below). 55 ms final decode, 6/6 correct, punctuated output. |
 | End of turn | Smart Turn v3.2 (ONNX) + text gate | Semantic and audio-native, instead of a fixed silence timer. Commits ~200 ms after the last word, vs 500–700 ms for a timer. |
 | Model | Gemini 3.5 Flash-Lite, minimal thinking, streamed | Fast, cheap ($0.30 per million input tokens), natively trained to point in [y, x] 0–1000 space. The same model runs in every benchmark row. |
-| Transport | One persistent HTTP/2 client (httpx), pre-warmed, kept warm | No TCP or TLS handshake on the critical path. |
+| Transport | One persistent HTTP/2 client (httpx), pre-warmed, kept warm with metadata pings | No TCP or TLS handshake on the critical path. The pings (`models.get`) cost no tokens and no generate quota. |
+| Quota | Client-side request budget ([think/budget.py](src/freefall/think/budget.py)) | The free tier allows 15 generate requests per minute per model. Required calls wait for a slot; speculation and hedges only spend spare slots, so they never delay a real call. Transient 503/429 errors are retried before the first token. |
 | Output format | One command per line (`click [y, x] label`, `type …`, `key …`, `wait`, `watch [box]`, `done`) | Fewer tokens than JSON or tool calls. A newline means the command is complete, so it runs while the rest is still generating. |
 | Grounding aid | Windows UI Automation index (comtypes, CacheRequest, FindAllBuildCache) | Exact element names and bounds at zero inference cost. Enables `click #id` re-resolution and the local fast path. |
 | Input | Win32 SendInput via ctypes, per-monitor DPI awareness v2 | No artificial delays (pyautogui adds 100 ms by default). Unicode typing. Capture and input share physical pixels. |
