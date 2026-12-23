@@ -77,6 +77,14 @@ Things to try:
 
 > **The arena benchmarks take over the mouse and keyboard.** They open a fullscreen Edge window and click in it for several minutes. Don't touch the machine while they run.
 
+Everything the documents quote, in one hands-off run of about 35 minutes. It checks the key with a real model round trip first, and finishes by rebuilding the tables, charts and the challenges document:
+
+```powershell
+.venv\Scripts\python -m bench.all
+```
+
+Or one at a time:
+
 ```powershell
 .venv\Scripts\python -m bench.run                      # traditional vs Freefall, 5 scenarios x 6 trials
 .venv\Scripts\python -m bench.run --ladder             # ablation ladder: one optimization at a time

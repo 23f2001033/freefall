@@ -358,6 +358,9 @@ def main() -> None:
     main_rows = load(args.main)
     if main_rows:
         md += ["## Main results", main_table(main_rows), ""]
+        errs = sum(r.get("model_errors", 0) for r in main_rows)
+        if errs:
+            md += [f"> **Warning:** {errs} model calls failed in these runs (rate limit?). Check `model.error` in the traces.", ""]
         chart_latency(main_rows, IMG / "latency.png")
         chart_breakdown(main_rows, IMG / "breakdown.png")
     lad = load(args.ladder)

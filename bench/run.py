@@ -306,6 +306,8 @@ async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial:
             1 for e in events if e["name"] == "model.request" and (first("task.start") or shown_t) <= e["t"] < shown_t),
         "wait_s": None if trial.perturb != "banner" or shown_t is None or first("task.start") is None else round(shown_t - first("task.start"), 2),
         "keepalives": sum(e["name"] == "model.warmup" for e in events),
+        # failed model calls (e.g. 429 rate limit on a free-tier key): such trials say nothing about latency
+        "model_errors": sum(e["name"] in ("model.error", "infer.error") for e in events),
     }
     return row
 
