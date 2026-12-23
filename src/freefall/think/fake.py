@@ -22,7 +22,7 @@ class FakeModel:
     def _text(self, p: Prompt) -> str:
         return self.reply(p) if callable(self.reply) else self.reply
 
-    async def stream(self, p: Prompt) -> AsyncIterator[str]:
+    async def stream(self, p: Prompt, prepaid: bool = False) -> AsyncIterator[str]:
         self.prompts.append(p)
         self.usage["calls"] += 1
         text = self._text(p)

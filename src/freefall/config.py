@@ -53,12 +53,16 @@ class Config:
     uia_index: bool = True  # accessibility-tree element index (zero inference cost)
     fast_path: bool = True  # resolve unambiguous "click <label>" commands locally
     hedge_ms: int = 0  # >0: send a duplicate request if no first token after this many ms
-    keepalive_s: float = 45.0  # cheap request to keep the HTTP/2 connection warm while idle
+    keepalive_s: float = 45.0  # ping (no quota cost) to keep the HTTP/2 connection warm while idle
+    rpm_limit: int = 14  # client-side requests/minute budget; the Gemini free tier allows 15. 0 = unlimited (paid keys)
+    spec_reserve: int = 3  # speculate only while more request slots than this are free
 
     # execution
     dry_run: bool = False
     stitch_window_ms: int = 3000  # a new utterance this soon after a commit, before any action, continues it
-    act_grace_ms: int = 200  # first action never earlier than this after the last word (safety vs. early endpointing)
+    # First action never earlier than this after the last word (safety vs. early endpointing). Measured:
+    # mid-sentence comma pauses are 360-440 ms, and barge-in needs ~60 ms to see speech resume.
+    act_grace_ms: int = 550
     post_action_quiet_ms: int = 250  # no visual change within this window -> action had no visible effect
     effect_timeout_ms: int = 2500
     max_steps: int = 12

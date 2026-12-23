@@ -201,7 +201,12 @@ def utterance_audio(text: str) -> tuple[np.ndarray, int]:
     return np.concatenate([lead, a[:end], tail]), len(lead) + end
 
 
+PACE_SLOTS = 10  # free-tier quota: start every trial with at least this many request slots free
+
+
 async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial: Trial) -> dict:
+    budget = getattr(agent.model, "budget", None)
+    paced = await budget.wait_for(PACE_SLOTS) if budget is not None else 0.0  # before t0: never part of a latency
     await arena.setup(trial.spec)
     await asyncio.sleep(0.7)  # screen settles, accessibility snapshot refreshes
     usage0 = dict(agent.model.usage)
@@ -308,6 +313,10 @@ async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial:
         "keepalives": sum(e["name"] == "model.warmup" for e in events),
         # failed model calls (e.g. 429 rate limit on a free-tier key): such trials say nothing about latency
         "model_errors": sum(e["name"] in ("model.error", "infer.error") for e in events),
+        "retries": sum(e["name"] == "model.retry" for e in events),
+        "quota_wait_ms": round(sum(e["args"].get("ms", 0) for e in events if e["name"] == "model.quota_wait"), 1),
+        "spec_skipped": sum(e["name"] == "spec.skipped" for e in events),
+        "paced_s": round(paced, 1),
     }
     return row
 

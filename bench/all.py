@@ -82,6 +82,10 @@ def main() -> int:
         for name, cmd, cwd in steps(stamp):
             if name in skip:
                 continue
+            if name in ("ladder", "watch"):
+                # the quota is per minute and each step is a new process: let the previous step's requests age out
+                print("(waiting 62 s for the request quota window to clear)")
+                time.sleep(62)
             if name == "report":
                 for kind in ("main", "ladder", "watch", "idle"):
                     if kind in files:

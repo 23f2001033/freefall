@@ -72,6 +72,8 @@ _NUM = r"(-?\d+(?:\.\d+)?)"
 _POINT = rf"\[\s*{_NUM}\s*,\s*{_NUM}\s*\]"
 _BOX = rf"\[\s*{_NUM}\s*,\s*{_NUM}\s*,\s*{_NUM}\s*,\s*{_NUM}\s*\]"
 RE_POINTER = re.compile(rf"^(click|dclick|rclick|double_click|right_click)\s*{_POINT}\s*(.*)$", re.I)
+# The model sometimes answers with its native box format, [ymin, xmin, ymax, xmax]: click the centre.
+RE_POINTER_BOX = re.compile(rf"^(click|dclick|rclick|double_click|right_click)\s*{_BOX}\s*(.*)$", re.I)
 RE_ELEMENT = re.compile(r"^(click|dclick|rclick|double_click|right_click)\s*#(\d+)\s*(.*)$", re.I)
 RE_SCROLL = re.compile(rf"^scroll\s+(up|down)\s*(\d+)?\s*(?:{_POINT})?\s*$", re.I)
 RE_WATCH = re.compile(rf"^watch\s*(?:{_BOX})?\s*$", re.I)
@@ -102,6 +104,11 @@ def parse_line(line: str) -> Command | None:
         op = _OP_ALIASES.get(m.group(1).lower(), m.group(1).lower())
         y, x = _clamp(float(m.group(2))), _clamp(float(m.group(3)))
         return Command(op=op, raw=raw, y=y, x=x, label=_unquote(m.group(4)))
+    m = RE_POINTER_BOX.match(raw)
+    if m:
+        op = _OP_ALIASES.get(m.group(1).lower(), m.group(1).lower())
+        y0, x0, y1, x1 = (_clamp(float(g)) for g in m.groups()[1:5])
+        return Command(op=op, raw=raw, y=(y0 + y1) / 2, x=(x0 + x1) / 2, label=_unquote(m.group(6)))
     m = RE_ELEMENT.match(raw)
     if m:
         op = _OP_ALIASES.get(m.group(1).lower(), m.group(1).lower())

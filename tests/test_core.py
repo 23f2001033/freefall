@@ -50,6 +50,20 @@ def test_parse_commands():
     assert parse_line("click [1200, -5] x").y == 1000  # clamped to the grid
 
 
+def test_parse_box_click_uses_centre():
+    c = parse_line("click [200, 100, 250, 180] Export")
+    assert c is not None and c.op == "click" and (c.y, c.x) == (225, 140) and c.label == "Export"
+
+
+def test_request_budget():
+    from freefall.think.budget import RequestBudget
+
+    b = RequestBudget(rpm=3)
+    assert b.try_take(reserve=1) and b.try_take(reserve=1)
+    assert not b.try_take(reserve=1)  # one left, kept for a required call
+    assert asyncio.run(b.take()) < 0.01 and b.free() == 0
+
+
 def test_streaming_parser_emits_each_line_as_soon_as_complete():
     p = LineParser()
     reply = "click [100, 200] File\ntype hello\nkey enter\ndone"

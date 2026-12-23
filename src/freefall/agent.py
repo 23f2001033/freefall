@@ -39,6 +39,7 @@ def make_model(cfg: Config, tel: Telemetry):
         media_resolution=cfg.media_resolution,
         max_output_tokens=cfg.max_output_tokens,
         hedge_ms=cfg.hedge_ms,
+        rpm_limit=cfg.rpm_limit,
     )
 
 
@@ -52,6 +53,7 @@ class Agent:
         self.observer: Observer | None = None
         self.hearing: Hearing | None = None
         self.index = None
+        self.thinker: Thinker | None = None
         self._tasks: list[asyncio.Task] = []
         self.stopped = asyncio.Event()
 
@@ -113,12 +115,14 @@ class Agent:
     def _on_change(self, frame: Frame, significant: bool) -> None:
         if significant and self.index is not None:
             self.index.screen_changed_t = frame.t
-        self.thinker.on_screen(frame, significant)
+        if self.thinker is not None:  # frames arrive while start() is still warming the model
+            self.thinker.on_screen(frame, significant)
 
     def _on_settle(self, frame: Frame) -> None:
         if self.index is not None:
             self.index.refresh_async()
-        self.thinker.poke()
+        if self.thinker is not None:
+            self.thinker.poke()
 
     async def _failsafe(self) -> None:
         """Shift+Esc: stop acting immediately (cancel the task, flush the queue)."""

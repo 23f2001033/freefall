@@ -87,7 +87,8 @@ class Thinker:
         self._replan: tuple[Task, str] | None = None
         self._watch: Watch | None = None
         self._task_utt: int = -1
-        self.stats = {"calls": 0, "spec_started": 0, "spec_hit": 0, "spec_miss": 0, "spec_cancelled": 0, "fast_path": 0}
+        self.stats = {"calls": 0, "spec_started": 0, "spec_hit": 0, "spec_miss": 0, "spec_cancelled": 0, "fast_path": 0, "spec_skipped": 0}
+        self._spec_skip: str | None = None
 
         intents.subscribe(lambda st: self.poke())
         executor.on_replan = self._on_replan
@@ -155,8 +156,17 @@ class Thinker:
             if st.norm != cur:
                 age = t - st.t_update
                 stable_s = 0.0 if st.settled else self.cfg.spec_stable_ms / 1000
-                if age >= stable_s and looks_actionable(st.norm) and not dangling(st.text):
-                    self._start_spec(st)
+                if age >= stable_s and looks_actionable(st.norm) and not dangling(st.text) and st.norm != self._spec_skip:
+                    # Speculation is optional: it only spends request slots that are spare, so it
+                    # can never make a real call wait for quota.
+                    slot = getattr(self.model, "optional_slot", None)
+                    if slot is None or slot(self.cfg.spec_reserve):
+                        self._start_spec(st)
+                    else:
+                        self._spec_skip = st.norm
+                        self.stats["spec_skipped"] += 1
+                        self._cancel_spec("superseded by newer partial")
+                        self.tel.instant("spec.skipped", "infer", why="request budget", text=st.text)
                 elif age < stable_s:
                     loop.call_later(stable_s - age + 0.003, self.poke)
 
@@ -352,7 +362,8 @@ class Thinker:
                     self._route(holder, c)
 
             if self.cfg.streaming:
-                async for delta in self.model.stream(prompt):
+                prepaid = mode == "spec" and hasattr(self.model, "optional_slot")  # slot claimed when it started
+                async for delta in self.model.stream(prompt, prepaid=prepaid):
                     if ttft is None:
                         ttft = now()
                         self.tel.instant("model.first_token", "infer", call=call_id, ms=(ttft - t_req) * 1000)
