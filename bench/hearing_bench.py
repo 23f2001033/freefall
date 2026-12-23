@@ -40,6 +40,8 @@ UTTERANCES = [
     (["open the [pause 700] reports tab"], "open the reports tab"),
     (["select the third item in the list"], "select the third item in the list"),
     (["scroll down"], "scroll down"),
+    (["when the update banner appears, click dismiss"], "when the update banner appears click dismiss"),
+    (["if a popup shows up, close it"], "if a popup shows up close it"),
 ]
 
 

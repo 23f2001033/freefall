@@ -3,6 +3,8 @@
     python -m bench.run                         # traditional vs freefall, all scenarios
     python -m bench.run --ladder                # ablation ladder on the click scenario
     python -m bench.run --agents freefall --scenarios click --repeats 3
+    python -m bench.run --scenarios watch --repeats 3   # Q4: wait 20 s for a banner on a busy screen
+    python -m bench.run --idle 60                        # Q4: nobody speaks for 60 s, screen animating
 
 The Arena (bench/arena/index.html) opens full-screen in Edge and reports ground
 truth (which button was clicked, what was searched) over a WebSocket. Each
@@ -178,6 +180,10 @@ def make_trial(scenario: str, n: int, seed: int) -> Trial:
     if scenario == "react":
         spec["animate"] = True
         return Trial(scenario, n, "when the update banner appears, click dismiss", spec, target="dismiss", perturb="banner", timeout=14.0)
+    if scenario == "watch":  # Q4: a long wait on a busy screen (ticker + rotating promo), then the banner
+        spec["animate"] = spec["busy"] = True
+        return Trial(scenario, n, "when the update banner appears, click dismiss", spec, target="dismiss", perturb="banner",
+                     timeout=34.0, meta={"banner_delay": 20.0})
     raise ValueError(scenario)
 
 
@@ -214,7 +220,7 @@ async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial:
         elif trial.perturb == "banner":
             while not any(e["name"] == "task.start" for e in events):
                 await asyncio.sleep(0.01)
-            await asyncio.sleep(random.Random(trial.spec["seed"]).uniform(2.0, 3.5))
+            await asyncio.sleep(trial.meta.get("banner_delay") or random.Random(trial.spec["seed"]).uniform(2.0, 3.5))
             perturb_t["sent"] = now()
             await arena.send(type="banner")
 
@@ -289,13 +295,56 @@ async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial:
         "spec_hit": any(e["name"] == "spec.hit" for e in events),
         "fast_path": any(e["name"] == "fast_path.hit" for e in events),
         "commit_text": next((e["args"].get("text") for e in events if e["name"] == "intent.commit"), None),
+        # Q4: model calls made while waiting for the banner (task started, banner not yet shown)
+        "calls_waiting": None if trial.perturb != "banner" or shown_t is None else sum(
+            1 for e in events if e["name"] == "model.request" and (first("task.start") or shown_t) <= e["t"] < shown_t),
+        "wait_s": None if trial.perturb != "banner" or shown_t is None or first("task.start") is None else round(shown_t - first("task.start"), 2),
+        "keepalives": sum(e["name"] == "model.warmup" for e in events),
     }
     return row
 
 
-async def run_agent(label: str, overrides: dict | None, trials: list[Trial], arena: Arena, out) -> list[dict]:
+async def run_idle(label: str, overrides: dict | None, seconds: float, arena: Arena, out) -> dict:
+    """Q4 at rest: nobody speaks; the screen keeps changing. What does staying aware cost?"""
     tel = Telemetry()
     mic = VirtualMic()
+    agent = make_agent(overrides, mic, tel)
+    await agent.start()
+    spec = make_trial("click", 0, seed=4242).spec | {"scenario": "idle", "animate": True, "busy": True}
+    await arena.setup(spec)
+    await asyncio.sleep(1.0)
+    events: list[dict] = []
+    t0 = now()
+    unsub = tel.subscribe(lambda ev: events.append(ev) if ev["t"] >= t0 else None)
+    usage0 = dict(agent.model.usage)
+    obs = getattr(agent, "observer", None)
+    s0 = obs.stats() if obs else {"captured": 0, "published": 0}
+    cpu0 = time.process_time()
+    await asyncio.sleep(seconds)
+    cpu = time.process_time() - cpu0
+    wall = now() - t0
+    s1 = obs.stats() if obs else {"captured": 0, "published": 0}
+    unsub()
+    row = {
+        "scenario": "idle", "agent": label, "seconds": round(wall, 1),
+        "calls": agent.model.usage["calls"] - usage0["calls"],
+        "input_tokens": agent.model.usage["input_tokens"] - usage0["input_tokens"],
+        "keepalives": sum(e["name"] == "model.warmup" for e in events),
+        "frames_captured": s1["captured"] - s0["captured"],
+        "frames_changed": s1["published"] - s0["published"],
+        "significant_changes": sum(e["name"] == "screen.change" and e["args"].get("sig") for e in events),
+        "cpu_pct_of_one_core": round(100 * cpu / wall, 1),
+    }
+    out.write(json.dumps(row) + "\n")
+    out.flush()
+    print("  ", row, flush=True)
+    await agent.stop()
+    mic.stop()
+    return row
+
+
+def make_agent(overrides: dict | None, mic: VirtualMic, tel: Telemetry):
+    """overrides None -> the traditional sequential loop; a dict -> Freefall with those config changes."""
     base = Config.from_env(hud=False)
     model = None
     if FAKE_MODEL:
@@ -303,9 +352,14 @@ async def run_agent(label: str, overrides: dict | None, trials: list[Trial], are
 
         model = FakeModel("say harness smoke test (fake model)\ndone\n", ttft_s=0.5)
     if overrides is None:
-        agent = SequentialAgent(base, audio=mic, tel=tel, model=model)
-    else:
-        agent = Agent(base.with_(**overrides), audio=mic, tel=tel, model=model)
+        return SequentialAgent(base, audio=mic, tel=tel, model=model)
+    return Agent(base.with_(**overrides), audio=mic, tel=tel, model=model)
+
+
+async def run_agent(label: str, overrides: dict | None, trials: list[Trial], arena: Arena, out) -> list[dict]:
+    tel = Telemetry()
+    mic = VirtualMic()
+    agent = make_agent(overrides, mic, tel)
     await agent.start()
     await asyncio.sleep(1.0)
     rows = []
@@ -344,8 +398,14 @@ async def main_async(args) -> None:
     else:
         configs = [(a, None if a == "traditional" else FULL) for a in args.agents.split(",")]
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    path = RESULTS / f"{args.tag or ('ladder' if args.ladder else 'main')}-{stamp}.jsonl"
+    kind = "idle" if args.idle else ("ladder" if args.ladder else "main")
+    path = RESULTS / f"{args.tag or kind}-{stamp}.jsonl"
     with open(path, "w") as out:
+        if args.idle:
+            for label, ov in configs:
+                print(f"== {label} idle {args.idle:.0f} s")
+                await run_idle(label, ov, args.idle, arena, out)
+            configs = []
         for label, ov in configs:
             print(f"== {label}")
             await run_agent(label, ov, trials, arena, out)
@@ -362,6 +422,7 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=6)
     ap.add_argument("--ladder", action="store_true")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--idle", type=float, default=0, help="measure N seconds of idle awareness per agent instead of tasks")
     ap.add_argument("--fake", action="store_true", help="smoke-test the harness with a scripted model")
     args = ap.parse_args()
     global FAKE_MODEL

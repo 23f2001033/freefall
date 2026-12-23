@@ -29,6 +29,8 @@ from .task import Task
 from .think.prompt import Prompt, build_user_text
 
 POST_ACTION_SLEEP_S = 0.5  # a typical "let the UI update" delay in sequential agents
+WATCH_POLL_S = 0.2  # while waiting for a condition, a sequential loop re-asks the model
+MAX_POLLS = 120  # cost cap for one waiting task (about two minutes of polling)
 
 
 class SequentialAgent:
@@ -92,7 +94,8 @@ class SequentialAgent:
                 task.finish("failed")
 
     async def _serve(self, task: Task) -> None:
-        while task.active and task.calls < self.cfg.max_steps:
+        steps = polls = 0  # polls (replies that only say "keep watching") do not count as steps
+        while task.active and steps < self.cfg.max_steps and polls < MAX_POLLS:
             if not self._commits.empty():  # a newer instruction is waiting; abandon this one
                 task.cancel()
                 return
@@ -124,11 +127,14 @@ class SequentialAgent:
                 task.finish("done")
                 self.tel.instant("task.done", "execute", task=task.id)
                 return
-            if terminal == "watch":
-                await asyncio.sleep(0.2)  # a sequential loop keeps polling the model while it waits
+            if terminal == "watch" and not any(c.op not in ("watch", "say") for c in cmds):
+                polls += 1
+                await asyncio.sleep(WATCH_POLL_S)
+                continue
+            steps += 1
         if task.active:
             task.finish("failed")
-            self.tel.instant("task.failed", "infer", task=task.id, reason="max steps")
+            self.tel.instant("task.failed", "infer", task=task.id, reason="max polls" if polls >= MAX_POLLS else "max steps")
 
     def _dispatch(self, task: Task, c, frame) -> None:
         x = y = None

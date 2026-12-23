@@ -11,6 +11,8 @@
   header .logo { font-weight:600; letter-spacing:.3px; }
   header .trial { color:#9ca3af; font-size:14px; }
   header .search { margin-left:auto; display:flex; gap:8px; }
+  #promo { margin-left:40px; height:30px; padding:0 14px; border-radius:15px; display:none; align-items:center; font-size:14px; font-weight:600; }
+  #promo.on { display:flex; }
   header input { width:320px; height:34px; border-radius:8px; border:1px solid #374151; background:#111827; color:#f9fafb; padding:0 12px; font-size:15px; }
   header button { height:34px; border-radius:8px; border:0; padding:0 16px; background:#2563eb; color:white; font-size:14px; cursor:pointer; }
   #shift { height:0; overflow:hidden; background:#fef3c7; color:#92400e; display:flex; align-items:center; padding:0 24px; font-size:15px; transition:none; }
@@ -32,7 +34,7 @@
 </head>
 <body>
 <header>
-  <div class="logo">Arena</div><div class="trial" id="trial">waiting for harness…</div>
+  <div class="logo">Arena</div><div class="trial" id="trial">waiting for harness…</div><div id="promo"></div>
   <div class="search"><input id="q" placeholder="Search" autocomplete="off"><button id="go">Search</button></div>
 </header>
 <div id="shift">⚠ New notification: your workspace was updated. Layout shifted.</div>
@@ -45,7 +47,7 @@
 const ws = new WebSocket(`ws://${location.host}/ws`);
 const main = document.getElementById("main");
 const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(Object.assign({t_page: performance.now()}, o)));
-let animate = false, tick = 0;
+let animate = false, busy = false, tick = 0;
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
@@ -82,7 +84,8 @@ ws.onmessage = (m) => {
     document.getElementById("shift").classList.remove("on");
     document.getElementById("banner").classList.remove("on");
     document.getElementById("q").value = ""; document.activeElement && document.activeElement.blur();
-    animate = !!msg.animate;
+    animate = !!msg.animate; busy = !!msg.busy;
+    document.getElementById("promo").classList.toggle("on", busy);
     layout(msg);
     let sent = false; const ready = () => { if (!sent) { sent = true; send({type: "ready", trial: msg.trial}); } };
     requestAnimationFrame(() => requestAnimationFrame(ready)); setTimeout(ready, 120);
@@ -95,10 +98,13 @@ ws.onmessage = (m) => {
   } else if (msg.type === "blank") {
     document.querySelectorAll(".btn").forEach(b => b.remove());
     document.getElementById("trial").textContent = msg.text || "";
-    animate = false;
+    animate = false; busy = false; document.getElementById("promo").classList.remove("on");
   }
 };
 ws.onopen = () => send({type: "hello", w: screen.width, h: screen.height, dpr: devicePixelRatio});
+const PROMOS = [["Spring sale: 30% off", "#fde68a", "#78350f"], ["New: dark mode", "#bfdbfe", "#1e3a8a"], ["3 unread messages", "#fecaca", "#7f1d1d"]];
+let promoI = 0;
+setInterval(() => { if (!busy) return; const [t, bg, fg] = PROMOS[promoI++ % PROMOS.length]; const p = document.getElementById("promo"); p.textContent = t; p.style.background = bg; p.style.color = fg; }, 1500);
 setInterval(() => { if (animate) { tick++; document.getElementById("ticker").textContent = `live · ${new Date().toLocaleTimeString()} · events ${tick * 7 % 1000}`; } }, 250);
 </script>
 </body>

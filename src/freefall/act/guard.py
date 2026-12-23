@@ -7,7 +7,7 @@ in the newest frame:
 * unchanged                        -> click as planned
 * changed, but the patch is found  -> the target moved (scroll, layout shift,
   nearby in the newest frame          banner pushed it down): click where it is now,
-                                      ~1-3 ms, no extra model call
+                                      a few ms (coarse-to-fine match), no extra model call
 * changed and not found, or        -> stale: drop the command and replan on a
   ambiguous (two equally good spots)  fresh frame
 """
@@ -77,16 +77,12 @@ class TargetGuard:
         win = latest.gray_crop(wx0, wy0, max(0, x0) + old.shape[1] + self.search, max(0, y0) + old.shape[0] + self.search)
         if win.shape[0] < old.shape[0] or win.shape[1] < old.shape[1]:
             return GuardResult("stale", x, y, mad=mad, reason="search window too small", ms=_ms(t0))
-        res = cv2.matchTemplate(win, old, cv2.TM_CCOEFF_NORMED)
-        _, best, _, loc = cv2.minMaxLoc(res)
+        found = self._locate(win, old)
+        if found is None:
+            return GuardResult("stale", x, y, mad=mad, reason="target not found", ms=_ms(t0))
+        (lx, ly), best, second = found
         if best < self.match_thresh:
             return GuardResult("stale", x, y, score=best, mad=mad, reason="target not found", ms=_ms(t0))
-        # Ambiguity: suppress the peak and look for a near-equal second peak elsewhere.
-        ph, pw = old.shape
-        masked = res.copy()
-        lx, ly = loc
-        masked[max(0, ly - ph // 2) : ly + ph // 2 + 1, max(0, lx - pw // 2) : lx + pw // 2 + 1] = -1.0
-        second = float(masked.max()) if masked.size else -1.0
         if second >= best - self.ambiguity_margin:
             return GuardResult("stale", x, y, score=best, mad=mad, reason="ambiguous match", ms=_ms(t0))
         # Offset of the click point inside the patch is preserved.
@@ -94,6 +90,46 @@ class TargetGuard:
         nx = wx0 + lx + (x - px0)
         ny = wy0 + ly + (y - py0)
         return GuardResult("relocated", int(nx), int(ny), score=best, mad=mad, ms=_ms(t0))
+
+
+    def _locate(self, win: np.ndarray, tpl: np.ndarray) -> tuple[tuple[int, int], float, float] | None:
+        """Best match of `tpl` in `win`: ((x, y), best score, best score elsewhere).
+
+        Coarse to fine: correlate at half resolution (16x fewer multiply-adds), keep
+        the best peak and the best peak outside it, then re-score both at full
+        resolution within +-3 px. Both the threshold and the ambiguity test use full
+        resolution scores, as an exhaustive full resolution search would.
+        """
+        ph, pw = tpl.shape
+        win2 = cv2.resize(win, (win.shape[1] // 2, win.shape[0] // 2), interpolation=cv2.INTER_AREA)
+        tpl2 = cv2.resize(tpl, (pw // 2, ph // 2), interpolation=cv2.INTER_AREA)
+        if win2.shape[0] < tpl2.shape[0] or win2.shape[1] < tpl2.shape[1]:
+            return None
+        res = cv2.matchTemplate(win2, tpl2, cv2.TM_CCOEFF_NORMED)
+        _, _, _, loc1 = cv2.minMaxLoc(res)
+        h2, w2 = tpl2.shape
+        res[max(0, loc1[1] - h2 // 2) : loc1[1] + h2 // 2 + 1, max(0, loc1[0] - w2 // 2) : loc1[0] + w2 // 2 + 1] = -1.0
+        _, c2, _, loc2 = cv2.minMaxLoc(res)
+        cands = [loc1] + ([loc2] if c2 > -1.0 else [])
+        scored = []
+        r = 3
+        for cx, cy in cands:
+            fx, fy = 2 * cx, 2 * cy
+            x0, y0 = max(0, fx - r), max(0, fy - r)
+            x1, y1 = min(win.shape[1], fx + r + pw + 1), min(win.shape[0], fy + r + ph + 1)
+            sub = win[y0:y1, x0:x1]
+            if sub.shape[0] < ph or sub.shape[1] < pw:
+                continue
+            fine = cv2.matchTemplate(sub, tpl, cv2.TM_CCOEFF_NORMED)
+            _, sc, _, (lx, ly) = cv2.minMaxLoc(fine)
+            scored.append((float(sc), (x0 + lx, y0 + ly)))
+        if not scored:
+            return None
+        best, loc = scored[0]
+        second = scored[1][0] if len(scored) > 1 and abs(scored[1][1][0] - loc[0]) + abs(scored[1][1][1] - loc[1]) > 2 else -1.0
+        if len(scored) > 1 and second > best:  # the runner-up re-scored higher at full resolution
+            best, second, loc = second, best, scored[1][1]
+        return loc, best, second
 
 
 def _ms(t0: float) -> float:

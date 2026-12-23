@@ -28,7 +28,7 @@ import numpy as np
 
 from ..config import MODELS_DIR, Config
 from ..core.telemetry import Telemetry, now
-from .asr import Transcriber, looks_actionable, normalize
+from .asr import _ACTION_WORDS, Transcriber, looks_actionable, normalize
 from .sources import SR, AudioSource
 from .turn import SmartTurn
 from .vad import WINDOW, SileroVad
@@ -39,9 +39,24 @@ _DANGLING = re.compile(
 )
 
 
+_CONDITION = re.compile(r"^(when|whenever|if|once|after|before|until|as soon as|while|in case)\b")
+
+
 def dangling(text: str) -> bool:
-    """Text-side turn check: an utterance ending in a function word is not finished ("click the…")."""
-    return bool(_DANGLING.search(normalize(text)))
+    """Text-side turn check: is the utterance obviously unfinished? Any of:
+
+    * it ends in a function word: "click the…"
+    * it ends in a comma, colon or dash: "when the banner appears,"
+      (the ASR punctuates, and a speaker's pause at a comma sounds final to an audio model)
+    * it is only a condition so far: "when the update banner appears", with no command after it
+    """
+    if text.rstrip().endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026")):
+        return True
+    norm = normalize(text)
+    if _DANGLING.search(norm):
+        return True
+    m = _CONDITION.match(norm)
+    return bool(m) and not _ACTION_WORDS.search(norm[m.end():])
 
 
 PREROLL_S = 0.3
