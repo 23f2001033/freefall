@@ -1,18 +1,24 @@
 """Always-on-top status overlay that the agent itself cannot see.
 
-The window is excluded from screen capture (WDA_EXCLUDEFROMCAPTURE). The user sees
-the live transcript, what the agent is doing and how long it took, while DXGI
-frames, and therefore the model, never contain the overlay.
+The user sees the live transcript, what the agent is doing and how long it took.
+The overlay is click-through and never takes focus, so input aimed at whatever
+lies underneath still lands there. Two ways to keep it out of the agent's view:
+
+- default: the window is excluded from screen capture (WDA_EXCLUDEFROMCAPTURE),
+  so DXGI frames show what is underneath it. Screen recorders cannot see it either.
+- recordable: the window stays capturable (for demo videos), and the observer
+  paints its rectangle flat in every frame before change detection, so the
+  overlay's own updates never count as screen changes and never reach the model.
 """
 
 from __future__ import annotations
 
 import ctypes
+import gc
 import queue
 import threading
 
-from .core.telemetry import now
-from .core.win import exclude_from_capture
+from .core.win import exclude_from_capture, make_overlay, window_rect
 
 BG = "#111418"
 FG = "#e8eaed"
@@ -21,9 +27,13 @@ ACCENT = {"idle": "#5f6368", "listening": "#34a853", "thinking": "#fbbc04", "act
 
 
 class Hud:
-    def __init__(self, agent, width: int = 460, height: int = 178):
+    def __init__(self, agent, width: int = 440, height: int = 150, recordable: bool = False, pos: str = "bottom-left"):
         self.agent = agent
-        self.w, self.h = width, height
+        self.w, self.h = width, height  # logical pixels; scaled by the monitor DPI
+        self.recordable = recordable
+        self.pos = pos
+        self.excluded = False
+        self.rect: tuple[int, int, int, int] | None = None
         self._q: queue.Queue = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="hud", daemon=True)
         self._stop = threading.Event()
@@ -40,6 +50,8 @@ class Hud:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
 
     def _on_event(self, ev) -> None:
         self._q.put((ev["name"], ev.get("args", {}), ev["t"]))
@@ -75,6 +87,14 @@ class Hud:
             self.note = "you're speaking: holding actions"
 
     def _run(self) -> None:
+        try:
+            self._ui()
+        finally:
+            # Tk objects must be freed on the thread that created them, or the
+            # interpreter aborts at exit with "Tcl_AsyncDelete ... wrong thread".
+            gc.collect()
+
+    def _ui(self) -> None:
         import tkinter as tk
 
         root = tk.Tk()
@@ -82,14 +102,27 @@ class Hud:
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.92)
         root.configure(bg=BG)
-        sw = root.winfo_screenwidth()
-        root.geometry(f"{self.w}x{self.h}+{sw - self.w - 16}+16")
+        scale = root.winfo_fpixels("1i") / 96.0  # the process is DPI aware: geometry is in physical pixels
+        w, h, m = int(self.w * scale), int(self.h * scale), int(8 * scale)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        x = m if "left" in self.pos else sw - w - m
+        y = m if "top" in self.pos else sh - h - m
+        root.geometry(f"{w}x{h}+{x}+{y}")
         root.update_idletasks()
         try:
             hwnd = int(root.wm_frame(), 16)
         except Exception:
             hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
-        self.excluded = exclude_from_capture(hwnd)
+        make_overlay(hwnd)
+        root.update_idletasks()
+        self.rect = window_rect(hwnd) or (x, y, x + w, y + h)
+        if self.recordable:
+            obs = getattr(self.agent, "observer", None)
+            if obs is not None:
+                obs.masks = [self.rect]
+        else:
+            self.excluded = exclude_from_capture(hwnd)
+        wrap = w - int(24 * scale)
 
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=12, pady=(10, 2))
@@ -100,7 +133,7 @@ class Hud:
         title.pack(side="left", padx=(6, 0))
         lat = tk.Label(top, text="", fg="#8ab4f8", bg=BG, font=("Segoe UI Semibold", 11))
         lat.pack(side="right")
-        heard = tk.Label(root, text="", fg=FG, bg=BG, font=("Segoe UI", 11), anchor="w", justify="left", wraplength=self.w - 24)
+        heard = tk.Label(root, text="", fg=FG, bg=BG, font=("Segoe UI", 11), anchor="w", justify="left", wraplength=wrap)
         heard.pack(fill="x", padx=12)
         action = tk.Label(root, text="", fg="#c8e6c9", bg=BG, font=("Consolas", 10), anchor="w")
         action.pack(fill="x", padx=12, pady=(4, 0))
@@ -140,5 +173,3 @@ class Hud:
         root.after(50, tick)
         root.mainloop()
 
-
-_ = now

@@ -63,6 +63,8 @@ class Config:
     max_steps: int = 12
 
     hud: bool = True
+    hud_recordable: bool = False  # True: screen recorders see the HUD; the agent's frames mask it instead
+    hud_pos: str = "bottom-left"  # top-left | top-right | bottom-left | bottom-right
     trace_dir: Path = field(default=ROOT / "runs")
 
     def with_(self, **kw) -> Config:

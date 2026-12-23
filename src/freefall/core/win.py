@@ -44,6 +44,33 @@ def exclude_from_capture(hwnd: int) -> bool:
     return bool(ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(hwnd), WDA_EXCLUDEFROMCAPTURE))
 
 
+def make_overlay(hwnd: int) -> bool:
+    """Click-through, never-activated, not in Alt+Tab: input aimed at what lies
+    under the overlay reaches that window, and the overlay never steals focus."""
+    if not IS_WIN:
+        return False
+    GWL_EXSTYLE = -20
+    WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x20, 0x80000, 0x80, 0x08000000
+    u = ctypes.windll.user32
+    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    style = u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+    u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+    return True
+
+
+def window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """(left, top, right, bottom) in physical pixels (the process is DPI aware)."""
+    if not IS_WIN:
+        return None
+    r = (ctypes.c_long * 4)()
+    if not ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), r):
+        return None
+    return r[0], r[1], r[2], r[3]
+
+
 def foreground_window_title() -> str:
     if not IS_WIN:
         return ""

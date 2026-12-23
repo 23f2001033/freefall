@@ -44,6 +44,10 @@ class Observer:
         self.preencode = preencode
         self.on_change: Callable[[Frame, bool], None] | None = None  # (frame, significant)
         self.on_settle: Callable[[Frame], None] | None = None
+        # screen rects (x0, y0, x1, y1) painted flat before diffing, so the agent never sees them
+        # (the HUD when it is left visible to screen recorders)
+        self.masks: list[tuple[int, int, int, int]] = []
+        self.mask_bgr: tuple[int, int, int] = (24, 20, 17)
 
         self.captured = 0  # raw frames delivered by the OS
         self.unchanged = 0  # delivered but below the change threshold
@@ -92,6 +96,8 @@ class Observer:
                 t = now()
                 if raw is not None:
                     self.captured += 1
+                    if self.masks:
+                        raw = self._mask(raw)
                     small = downscale_gray(raw)
                     if self._ref is None or self._ref.shape != small.shape:
                         frame = self._publish(raw, small, self.det.all_dirty(small), t)
@@ -138,6 +144,16 @@ class Observer:
             raise
         finally:
             src.close()
+
+    def _mask(self, raw: np.ndarray) -> np.ndarray:
+        if not raw.flags.writeable:
+            raw = raw.copy()
+        h, w = raw.shape[:2]
+        for x0, y0, x1, y1 in self.masks:
+            x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+            if x1 > x0 and y1 > y0:
+                raw[y0:y1, x0:x1] = self.mask_bgr
+        return raw
 
     # helpers used from the asyncio side
     def quiet_for(self) -> float:

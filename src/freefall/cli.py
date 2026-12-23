@@ -71,7 +71,7 @@ async def _run(args: argparse.Namespace) -> int:
     if cfg.hud and not args.no_hud and not args.baseline:
         from .hud import Hud
 
-        hud = Hud(agent)
+        hud = Hud(agent, recordable=args.hud_recordable or cfg.hud_recordable, pos=args.hud_pos or cfg.hud_pos)
         hud.start()
     print("ready —", "type an instruction and press Enter" if args.text else "speak an instruction")
     trace = ROOT / "runs" / f"trace-{time.strftime('%Y%m%d-%H%M%S')}.json"
@@ -176,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--baseline", action="store_true", help="run the traditional sequential loop")
     r.add_argument("--dry-run", action="store_true", help="do not touch mouse/keyboard")
     r.add_argument("--no-hud", action="store_true")
+    r.add_argument("--hud-recordable", action="store_true", help="let screen recorders see the HUD (the agent's frames mask it)")
+    r.add_argument("--hud-pos", choices=["top-left", "top-right", "bottom-left", "bottom-right"], default=None)
     r.add_argument("--model", default=None)
     sub.add_parser("doctor", help="check the environment")
     args = p.parse_args(argv)
