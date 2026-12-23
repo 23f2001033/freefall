@@ -24,11 +24,48 @@ class ScreenSource(Protocol):
     def close(self) -> None: ...
 
 
+def _import_dxcam():
+    """Import dxcam, skipping graphics adapters that cannot create a D3D11 device.
+
+    dxcam opens every adapter at import. On a hybrid-GPU laptop a crashed or powered-down
+    discrete GPU ("GPU is lost") makes that fail, although the display (on the integrated
+    GPU) can be captured fine. Retry the import with only the adapters that work.
+    """
+    import sys
+
+    try:
+        import dxcam
+
+        return dxcam
+    except ValueError:
+        io, dev = sys.modules.get("dxcam.util.io"), sys.modules.get("dxcam.dxcam")
+        if io is None or dev is None:
+            raise
+        scan = io.enum_dxgi_adapters
+
+        def usable_adapters():
+            ok = []
+            for a in scan():
+                try:
+                    dev.Device(a)
+                    ok.append(a)
+                except Exception:
+                    pass
+            return ok
+
+        io.enum_dxgi_adapters = usable_adapters
+        sys.modules.pop("dxcam", None)
+        import dxcam
+
+        print(f"[capture] skipped unusable graphics adapter(s); capturing on {len(dxcam.device_info().splitlines())} usable")
+        return dxcam
+
+
 class DxgiSource:
     name = "dxgi"
 
     def __init__(self, output_idx: int = 0, device_idx: int = 0):
-        import dxcam
+        dxcam = _import_dxcam()
 
         self._cam = dxcam.create(device_idx=device_idx, output_idx=output_idx, output_color="BGR", max_buffer_len=2)
         # The first grab after creation can return None until DXGI has a frame.

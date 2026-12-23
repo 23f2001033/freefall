@@ -89,6 +89,13 @@ class Hearing:
 
     # main loop
     def _run(self) -> None:
+        try:
+            self._loop()
+        except RuntimeError:  # "cannot schedule new futures after shutdown": stop() closed the pools mid-step
+            if not self._stop.is_set():
+                raise
+
+    def _loop(self) -> None:
         ring: deque[np.ndarray] = deque(maxlen=int(PREROLL_S * SR / 320) + 1)
         utt: list[np.ndarray] = []
         state = "idle"
