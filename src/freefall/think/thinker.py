@@ -154,7 +154,8 @@ class Thinker:
         loop = asyncio.get_running_loop()
 
         # Barge-in: the user speaks over a running task -> hold execution until we know what they mean.
-        if st.status in ("speaking", "paused") and task is not None and task.active and st.utt_id != self._task_utt:
+        talking = st.status == "voice" or (st.status in ("speaking", "paused") and st.utt_id != self._task_utt)
+        if talking and task is not None and task.active:
             if not self.executor.held:
                 self.executor.hold()
                 self.tel.instant("barge_in", "infer", task=task.id)
@@ -170,10 +171,11 @@ class Thinker:
                 elif age < stable_s:
                     loop.call_later(stable_s - age + 0.003, self.poke)
 
-        # End of turn.
-        if st.status == "committed" and st.version != self._seen_commit:
-            self._seen_commit = st.version
-            self._commit(st)
+        # End of turn (consumed as an event, so a quick follow-up "voice" state cannot hide it).
+        lc = self.intents.last_commit
+        if lc is not None and lc.version != self._seen_commit:
+            self._seen_commit = lc.version
+            self._commit(lc)
             return
 
         if st.status == "idle" and self.executor.held:
@@ -220,7 +222,23 @@ class Thinker:
     def _commit(self, st: IntentState) -> None:
         text = st.text.strip()
         prev = self.task
-        context = self._context_for(prev)
+        # Utterance stitching: "click the…" [pause] "…archive button" arrives as two commits.
+        # If the previous task has not acted yet, the new words continue it rather than replace it.
+        if (
+            prev is not None
+            and prev.active
+            and prev.first_dispatch_t is None
+            and not st.injected
+            and now() - prev.t_commit < self.cfg.stitch_window_ms / 1000
+        ):
+            self.tel.instant("intent.stitched", "infer", prev=prev.instruction, new=text)
+            text = f"{prev.instruction} {text}"
+            prev_ctx = prev.context
+            prev.cancel()
+            prev = None
+            context = prev_ctx
+        else:
+            context = self._context_for(prev)
         if prev is not None and prev.active:
             prev.cancel()
             self.tel.instant("task.superseded", "infer", task=prev.id)

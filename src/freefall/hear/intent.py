@@ -20,7 +20,7 @@ from .hearing import HearingEvent
 class IntentState:
     utt_id: int = 0
     text: str = ""
-    status: str = "idle"  # idle | speaking | paused | committed
+    status: str = "idle"  # idle | voice | speaking | paused | committed
     version: int = 0
     t_update: float = 0.0
     t_last_voice: float | None = None
@@ -37,6 +37,7 @@ class IntentTracker:
     def __init__(self, tel: Telemetry):
         self.tel = tel
         self.state = IntentState()
+        self.last_commit: IntentState | None = None  # commits are events: never lost to a later state change
         self._listeners: list[Callable[[IntentState], None]] = []
 
     def subscribe(self, cb: Callable[[IntentState], None]) -> None:
@@ -44,6 +45,8 @@ class IntentTracker:
 
     def _set(self, st: IntentState) -> None:
         self.state = st
+        if st.status == "committed":
+            self.last_commit = st
         for cb in self._listeners:
             cb(st)
 
@@ -51,6 +54,14 @@ class IntentTracker:
         """Called on the event loop thread (marshalled from the hearing thread)."""
         s = self.state
         t = now()
+        if e.kind == "voice":
+            if s.status in ("idle", "committed"):
+                self._set(replace(s, status="voice", t_update=t))
+            return
+        if e.kind == "noise":
+            if s.status == "voice":
+                self._set(replace(s, status="idle", t_update=t))
+            return
         if e.kind == "start":
             self._set(IntentState(utt_id=e.utt_id, status="speaking", version=s.version + 1, t_update=t))
         elif e.kind == "partial":

@@ -17,6 +17,7 @@ Runs in its own thread, so audio processing never waits on the event loop.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections import deque
 from collections.abc import Callable
@@ -32,6 +33,17 @@ from .sources import SR, AudioSource
 from .turn import SmartTurn
 from .vad import WINDOW, SileroVad
 
+_DANGLING = re.compile(
+    r"\b(the|a|an|to|and|or|on|in|of|for|with|at|my|your|this|that|these|those|click|open|type|press|select|"
+    r"choose|go|no|wait|um|uh|er|then|but|is|into|onto|from|like|please|so)$"
+)
+
+
+def dangling(text: str) -> bool:
+    """Text-side turn check: an utterance ending in a function word is not finished ("click the…")."""
+    return bool(_DANGLING.search(normalize(text)))
+
+
 PREROLL_S = 0.3
 PAUSE_WINDOWS = 2  # 2 x 32 ms of non-speech -> pause
 MIN_SPEECH_WINDOWS = 3  # ignore clicks/coughs shorter than ~96 ms
@@ -39,7 +51,7 @@ MIN_SPEECH_WINDOWS = 3  # ignore clicks/coughs shorter than ~96 ms
 
 @dataclass
 class HearingEvent:
-    kind: str  # start | partial | pause | resume | commit | discard
+    kind: str  # voice | noise | start | partial | pause | resume | commit | discard
     utt_id: int
     t: float
     text: str = ""
@@ -85,6 +97,7 @@ class Hearing:
         last_partial_t = 0.0
         last_text = ""
         pause_checked = 0  # how many end-of-turn checks done in this pause
+        voice_flagged = False
         vad_samples = 0  # samples fed to VAD so far (to timestamp windows)
         block_end_t = 0.0
 
@@ -125,7 +138,14 @@ class Hearing:
 
             if state == "idle":
                 ring.append(block)
+                if voiced_run >= 1 and not voice_flagged:
+                    voice_flagged = True
+                    ev("voice")  # first 32 ms of voice: lets a running task hold immediately (barge-in)
+                elif voiced_run == 0 and voice_flagged and unvoiced_run >= PAUSE_WINDOWS:
+                    voice_flagged = False
+                    ev("noise")  # it was a click/cough, not speech
                 if voiced_run >= MIN_SPEECH_WINDOWS:
+                    voice_flagged = False
                     self._utt_id += 1
                     utt = list(ring)
                     state, last_text, last_partial_t, pause_checked = "speaking", "", now(), 0
@@ -166,7 +186,9 @@ class Hearing:
                         f_turn = self.pool.submit(self.turn.probability, a)
                         text, p = f_text.result(), f_turn.result()
                         self.tel.instant("hear.turn_check", "listen", p=p, silence_ms=silence * 1000, text=text)
-                        if p >= self.cfg.turn_threshold:
+                        # Commit only if the audio model says "done" AND the words don't dangle.
+                        # A dangling transcript waits for more speech or for max_silence.
+                        if p >= self.cfg.turn_threshold and not dangling(text):
                             commit = (text, p)
                         elif normalize(text) != normalize(last_text):
                             last_text = text

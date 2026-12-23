@@ -57,6 +57,7 @@ class Config:
 
     # execution
     dry_run: bool = False
+    stitch_window_ms: int = 3000  # a new utterance this soon after a commit, before any action, continues it
     act_grace_ms: int = 200  # first action never earlier than this after the last word (safety vs. early endpointing)
     post_action_quiet_ms: int = 250  # no visual change within this window -> action had no visible effect
     effect_timeout_ms: int = 2500

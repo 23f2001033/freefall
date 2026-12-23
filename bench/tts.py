@@ -25,7 +25,8 @@ if ($voice) {{ try {{ $s.SelectVoice($voice) }} catch {{ }} }}
 $s.Rate = {rate}
 $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
 $s.SetOutputToWaveFile('{path}', $fmt)
-$s.Speak([Console]::In.ReadToEnd())
+$t = [Console]::In.ReadToEnd()
+if ($t.StartsWith('<speak')) {{ $s.SpeakSsml($t) }} else {{ $s.Speak($t) }}
 $s.Dispose()
 """
 
@@ -39,8 +40,18 @@ def voices() -> list[str]:
     return [v.strip() for v in out.stdout.splitlines() if v.strip()]
 
 
+def ssml(text: str) -> str:
+    """Wrap text that contains [pause 600] markers into SSML with real <break/>s (continuous prosody)."""
+    import re
+
+    body = re.sub(r"\[pause (\d+)\]", r'<break time="\1ms"/>', text)
+    return f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US">{body}</speak>'
+
+
 def synth(text: str, voice: str = "", rate: int = 1) -> Path:
-    """WAV path for `text` (cached). 16 kHz mono int16."""
+    """WAV path for `text` (cached). 16 kHz mono int16. "[pause N]" inserts an N ms hesitation."""
+    if "[pause" in text:
+        text = ssml(text)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest()[:12]
     path = AUDIO_DIR / f"{key}.wav"
