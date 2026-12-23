@@ -13,6 +13,7 @@ import argparse
 import glob
 import json
 import statistics
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -205,11 +206,104 @@ def chart_hearing(rows: list[dict], path: Path) -> None:
     plt.close(fig)
 
 
+def hearing_table(rows: list[dict]) -> str:
+    out = ["| End-of-turn detection | Last word → commit p50 | p90 | Correct transcript, one commit | Premature commits |", "|---|---|---|---|---|"]
+    for mode, name in [("fixed", "Fixed 500 ms silence (traditional)"), ("smart_turn", "Smart Turn v3.2 + text gate (Freefall)")]:
+        rs = [r for r in rows if r["mode"] == mode]
+        if not rs:
+            continue
+        xs = [r["latency_ms"] for r in rs if r["latency_ms"] is not None]
+        out.append(f"| {name} | {fmt(med(xs))} | {fmt(pct(xs, 90))} | {sum(r['correct'] for r in rs)}/{len(rs)} | {sum(r['premature'] for r in rs)} |")
+    return "\n".join(out)
+
+
+def asr_table(res: dict) -> str:
+    out = ["| Recognizer | Type | Compute | Final text after speech end | Correct |", "|---|---|---|---|---|"]
+    for name, r in res.items():
+        comp = f"{r['chunk_compute_ms_p50']:.0f} ms / 160 ms chunk" if "chunk_compute_ms_p50" in r else f"{r['final_decode_ms_p50']:.0f} ms per decode"
+        fin = f"{r['final_transcript_after_speech_end_ms_p50']:.0f} ms" if "final_transcript_after_speech_end_ms_p50" in r else "decoded at the pause (overlaps the turn check)"
+        out.append(f"| {name} | {r['type']} | {comp} | {fin} | {r['correct']} |")
+    return "\n".join(out)
+
+
+MICRO_NAMES = {
+    "capture_gdi_mss": ("Screenshot, GDI (what pyautogui/mss do)", "traditional"),
+    "capture_dxgi_new_frame": ("Screenshot, DXGI desktop duplication (new frame)", "freefall"),
+    "downscale_gray_1080p": ("Downscale 1080p to 1/4 gray", "freefall"),
+    "tile_diff": ("Tile diff (16x16 tiles)", "freefall"),
+    "png_encode_full_res": ("PNG encode, full resolution", "-"),
+    "jpeg_encode_1280_q80": ("JPEG encode, 1280 px q80 (pre-encoded on settle in Freefall)", "both"),
+    "guard_same": ("Guard: target unchanged", "freefall"),
+    "guard_relocate": ("Guard: target moved 110 px, re-localized", "freefall"),
+    "guard_stale": ("Guard: target vanished, stale", "freefall"),
+    "vad_32ms_window": ("Silero VAD, one 32 ms window", "both"),
+    "smart_turn_check": ("Smart Turn v3.2 check", "freefall"),
+    "asr_final_decode_2s": ("Parakeet decode, 2 s utterance", "both"),
+    "sendinput_move": ("SendInput dispatch", "both"),
+}
+
+
+def micro_table(res: dict) -> str:
+    out = ["| Stage | p50 | p90 | Used by |", "|---|---|---|---|"]
+    for k, (name, who) in MICRO_NAMES.items():
+        if k in res:
+            out.append(f"| {name} | {res[k]['p50_ms']:.2f} ms | {res[k]['p90_ms']:.2f} ms | {who} |")
+    if "jpeg_bytes_kb" in res:
+        out.append(f"| (JPEG size at 1280 px q80) | {res['jpeg_bytes_kb']['value']} KB | | |")
+    return "\n".join(out)
+
+
+def pipeline_table(rows: list[dict]) -> str:
+    out = ["| Config (scripted model, first token after {ttft:.0f} ms) | Last word → commit p50 | Last word → first dispatch p50 | p90 | Speculation adopted | Model calls / command (cancelled) |",
+           "|---|---|---|---|---|---|"]
+    ttft = rows[0]["ttft_ms"] if rows else 0
+    out[0] = out[0].format(ttft=ttft)
+    for label in dict.fromkeys(r["config"] for r in rows):
+        rs = [r for r in rows if r["config"] == label]
+        d = [r["dispatch_ms"] for r in rs if r["dispatch_ms"] is not None]
+        c = [r["commit_ms"] for r in rs if r["commit_ms"] is not None and r["commit_ms"] > 0]
+        out.append(f"| {label} | {fmt(med(c))} | {fmt(med(d))} | {fmt(pct(d, 90))} | {sum(r['spec_hit'] for r in rs)}/{len(rs)} | "
+                   f"{statistics.mean(r['calls'] for r in rs):.2f} ({statistics.mean(r['cancelled'] for r in rs):.2f}) |")
+    return "\n".join(out)
+
+
+def idle_table(rows: list[dict]) -> str:
+    out = ["| Agent | Duration | Model calls | Keepalive pings | Frames delivered by the OS | Frames published (changed) | Significant changes | CPU (% of one core) |",
+           "|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        out.append(f"| {r['agent']} | {r['seconds']:.0f} s | {r['calls']} | {r['keepalives']} | {r['frames_captured']} | {r['frames_changed']} | {r['significant_changes']} | {r['cpu_pct_of_one_core']:.0f} |")
+    return "\n".join(out)
+
+
+def watch_table(rows: list[dict]) -> str:
+    out = ["| Agent | Success | Model calls while waiting (p50) | Wait | Calls per minute of waiting | Reaction: banner → click p50 | Tokens / trial | $ / hour of waiting |",
+           "|---|---|---|---|---|---|---|---|"]
+    for ag in ["traditional", "freefall"]:
+        rs = [r for r in rows if r["agent"] == ag and r["scenario"] == "watch"]
+        if not rs:
+            continue
+        cw = [r["calls_waiting"] for r in rs if r.get("calls_waiting") is not None]
+        ws = [r["wait_s"] for r in rs if r.get("wait_s")]
+        per_min = med([c / w * 60 for c, w in zip(cw, ws, strict=False) if w])
+        tok = statistics.mean(r["input_tokens"] + r["output_tokens"] for r in rs)
+        per_call_cost = statistics.mean((r["input_tokens"] * PRICE_IN + r["output_tokens"] * PRICE_OUT) / max(1, r["calls"]) for r in rs)
+        out.append(f"| {ag} | {sum(r['success'] for r in rs)}/{len(rs)} | {fmt(med(cw), '')} | {fmt(med(ws), ' s')} | {per_min:.1f} | "
+                   f"{fmt(med([r['reaction_ms'] for r in rs if r.get('reaction_ms') is not None]))} | {tok:,.0f} | ${per_min * 60 * per_call_cost:.2f} |")
+    return "\n".join(out)
+
+
+def load_json(path: Path) -> dict | None:
+    return json.loads(path.read_text()) if path.exists() else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--main", default=str(RES / "main-*.jsonl"))
     ap.add_argument("--ladder", default=str(RES / "ladder-*.jsonl"))
+    ap.add_argument("--watch", default=str(RES / "watch-*.jsonl"))
+    ap.add_argument("--idle", default=str(RES / "idle-*.jsonl"))
     ap.add_argument("--hearing", default=str(RES / "hearing.jsonl"))
+    ap.add_argument("--pipeline", default=str(RES / "pipeline.jsonl"))
     args = ap.parse_args()
     IMG.mkdir(parents=True, exist_ok=True)
     md = []
@@ -222,14 +316,28 @@ def main() -> None:
     if lad:
         md += ["## Ablation ladder", ladder_table(lad), ""]
         chart_ladder(lad, IMG / "ladder.png")
+    watch = load(args.watch)
+    if watch:
+        md += ["## Waiting for a condition (watch)", watch_table(watch), ""]
+    idle = load(args.idle)
+    if idle:
+        md += ["## Idle", idle_table(idle), ""]
     hear = load(args.hearing)
     if hear:
         chart_hearing(hear, IMG / "hearing.png")
-        for mode in ("fixed", "smart_turn"):
-            xs = [r["latency_ms"] for r in hear if r["mode"] == mode and r["latency_ms"] is not None]
-            md.append(f"- hearing {mode}: p50 {med(xs):.0f} ms, p90 {pct(xs, 90):.0f} ms, n={len(xs)}")
+        md += ["## End of turn", hearing_table(hear), ""]
+    pipe = load(args.pipeline)
+    if pipe:
+        md += ["## Pipeline with a scripted model", pipeline_table(pipe), ""]
+    asr = load_json(RES / "asr.json")
+    if asr:
+        md += ["## Speech recognizers", asr_table(asr), ""]
+    micro = load_json(RES / "micro.json")
+    if micro:
+        md += ["## Per-stage costs", micro_table(micro), ""]
     text = "\n".join(md)
     (RES / "summary.md").write_text(text, encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     print(text)
 
 

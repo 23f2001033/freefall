@@ -80,7 +80,7 @@ document.getElementById("q").addEventListener("keydown", (e) => { if (e.key === 
 ws.onmessage = (m) => {
   const msg = JSON.parse(m.data);
   if (msg.type === "setup") {
-    document.getElementById("trial").textContent = `${msg.scenario} · trial ${msg.trial}`;
+    document.getElementById("trial").textContent = msg.caption || `${msg.scenario} · trial ${msg.trial}`;
     document.getElementById("shift").classList.remove("on");
     document.getElementById("banner").classList.remove("on");
     document.getElementById("q").value = ""; document.activeElement && document.activeElement.blur();
