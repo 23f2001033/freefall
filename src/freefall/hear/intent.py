@@ -1,0 +1,111 @@
+"""Versioned intent (Q3: the user changes the instruction mid-sentence).
+
+Every change of wording bumps `version`. A model call or a command planned on an
+older version is discarded or held. Inference may start *speculatively* on a
+partial, but nothing it produces runs until the turn is committed and the
+committed words match the words it speculated on.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from ..core.telemetry import Telemetry, now
+from .asr import normalize
+from .hearing import HearingEvent
+
+
+@dataclass(frozen=True)
+class IntentState:
+    utt_id: int = 0
+    text: str = ""
+    status: str = "idle"  # idle | speaking | paused | committed
+    version: int = 0
+    t_update: float = 0.0
+    t_last_voice: float | None = None
+    t_commit: float | None = None
+    p_turn: float | None = None
+    injected: bool = False  # typed instruction (no speech)
+
+    @property
+    def norm(self) -> str:
+        return normalize(self.text)
+
+
+class IntentTracker:
+    def __init__(self, tel: Telemetry):
+        self.tel = tel
+        self.state = IntentState()
+        self._listeners: list[Callable[[IntentState], None]] = []
+
+    def subscribe(self, cb: Callable[[IntentState], None]) -> None:
+        self._listeners.append(cb)
+
+    def _set(self, st: IntentState) -> None:
+        self.state = st
+        for cb in self._listeners:
+            cb(st)
+
+    def handle(self, e: HearingEvent) -> None:
+        """Called on the event loop thread (marshalled from the hearing thread)."""
+        s = self.state
+        t = now()
+        if e.kind == "start":
+            self._set(IntentState(utt_id=e.utt_id, status="speaking", version=s.version + 1, t_update=t))
+        elif e.kind == "partial":
+            if e.utt_id != s.utt_id:
+                return
+            changed = normalize(e.text) != s.norm
+            self._set(
+                replace(
+                    s,
+                    text=e.text,
+                    version=s.version + (1 if changed else 0),
+                    t_update=t if changed else s.t_update,
+                    t_last_voice=e.t_last_voice,
+                    p_turn=e.p_turn,
+                )
+            )
+            if changed:
+                self.tel.instant("intent.partial", "listen", v=self.state.version, text=e.text)
+        elif e.kind == "pause":
+            if e.utt_id == s.utt_id:
+                self._set(replace(s, status="paused", t_last_voice=e.t_last_voice))
+        elif e.kind == "resume":
+            if e.utt_id == s.utt_id:
+                self._set(replace(s, status="speaking"))
+        elif e.kind == "commit":
+            st = replace(
+                s,
+                utt_id=e.utt_id,
+                text=e.text,
+                status="committed",
+                version=s.version + 1,
+                t_update=t,
+                t_last_voice=e.t_last_voice,
+                t_commit=t,
+                p_turn=e.p_turn,
+            )
+            self.tel.instant("intent.commit", "listen", v=st.version, text=e.text, p=e.p_turn)
+            self._set(st)
+        elif e.kind == "discard":
+            if e.utt_id == s.utt_id:
+                self._set(replace(s, status="idle", version=s.version + 1, t_update=t))
+
+    def inject(self, text: str, t_last_voice: float | None = None) -> None:
+        """A typed instruction: commits immediately, as if spoken."""
+        s = self.state
+        t = now()
+        st = IntentState(
+            utt_id=s.utt_id + 1,
+            text=text,
+            status="committed",
+            version=s.version + 1,
+            t_update=t,
+            t_last_voice=t if t_last_voice is None else t_last_voice,
+            t_commit=t,
+            injected=True,
+        )
+        self.tel.instant("intent.commit", "listen", v=st.version, text=text, injected=True)
+        self._set(st)

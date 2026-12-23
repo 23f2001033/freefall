@@ -1,0 +1,108 @@
+"""Execution-time target verification (Q2: the UI changed while the model was generating).
+
+Each pointer command remembers the exact frame the model looked at. Right before
+dispatch we compare the patch around the target in that frame with the same patch
+in the newest frame:
+
+* unchanged                        -> click as planned
+* changed, but the patch is found  -> the target moved (scroll, layout shift,
+  nearby in the newest frame          banner pushed it down): click where it is now,
+                                      ~1-3 ms, no extra model call
+* changed and not found, or        -> stale: drop the command and replan on a
+  ambiguous (two equally good spots)  fresh frame
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from ..perception.frame import Frame
+
+
+@dataclass
+class GuardResult:
+    verdict: str  # same | relocated | stale
+    x: int
+    y: int
+    score: float = 0.0
+    mad: float = 0.0
+    ms: float = 0.0
+    reason: str = ""
+
+
+class TargetGuard:
+    def __init__(
+        self,
+        half_w: int = 56,
+        half_h: int = 28,
+        same_mad: float = 6.0,
+        search: int = 320,
+        match_thresh: float = 0.86,
+        ambiguity_margin: float = 0.04,
+        min_texture: float = 6.0,
+        relocalize: bool = True,
+    ):
+        self.half_w, self.half_h = half_w, half_h
+        self.same_mad = same_mad
+        self.search = search
+        self.match_thresh = match_thresh
+        self.ambiguity_margin = ambiguity_margin
+        self.min_texture = min_texture
+        self.relocalize = relocalize
+
+    def check(self, planned: Frame, latest: Frame, x: int, y: int) -> GuardResult:
+        t0 = time.perf_counter()
+        if latest is planned or latest.seq == planned.seq:
+            return GuardResult("same", x, y, ms=0.0, reason="same frame")
+        x0, y0, x1, y1 = x - self.half_w, y - self.half_h, x + self.half_w, y + self.half_h
+        old = planned.gray_crop(x0, y0, x1, y1)
+        new = latest.gray_crop(x0, y0, x1, y1)
+        if old.shape != new.shape or old.size == 0:
+            return GuardResult("stale", x, y, reason="patch out of bounds", ms=_ms(t0))
+        mad = float(cv2.absdiff(old, new).mean())
+        if mad <= self.same_mad:
+            return GuardResult("same", x, y, mad=mad, ms=_ms(t0))
+        if not self.relocalize:
+            return GuardResult("stale", x, y, mad=mad, reason="target region changed", ms=_ms(t0))
+        if float(old.std()) < self.min_texture:
+            return GuardResult("stale", x, y, mad=mad, reason="patch too flat to track", ms=_ms(t0))
+        # Where is the old patch now? Search a window around the original point.
+        cx0 = max(0, x0) - self.search
+        cy0 = max(0, y0) - self.search
+        wx0, wy0 = max(0, cx0), max(0, cy0)
+        win = latest.gray_crop(wx0, wy0, max(0, x0) + old.shape[1] + self.search, max(0, y0) + old.shape[0] + self.search)
+        if win.shape[0] < old.shape[0] or win.shape[1] < old.shape[1]:
+            return GuardResult("stale", x, y, mad=mad, reason="search window too small", ms=_ms(t0))
+        res = cv2.matchTemplate(win, old, cv2.TM_CCOEFF_NORMED)
+        _, best, _, loc = cv2.minMaxLoc(res)
+        if best < self.match_thresh:
+            return GuardResult("stale", x, y, score=best, mad=mad, reason="target not found", ms=_ms(t0))
+        # Ambiguity: suppress the peak and look for a near-equal second peak elsewhere.
+        ph, pw = old.shape
+        masked = res.copy()
+        lx, ly = loc
+        masked[max(0, ly - ph // 2) : ly + ph // 2 + 1, max(0, lx - pw // 2) : lx + pw // 2 + 1] = -1.0
+        second = float(masked.max()) if masked.size else -1.0
+        if second >= best - self.ambiguity_margin:
+            return GuardResult("stale", x, y, score=best, mad=mad, reason="ambiguous match", ms=_ms(t0))
+        # Offset of the click point inside the patch is preserved.
+        px0, py0 = max(0, x0), max(0, y0)
+        nx = wx0 + lx + (x - px0)
+        ny = wy0 + ly + (y - py0)
+        return GuardResult("relocated", int(nx), int(ny), score=best, mad=mad, ms=_ms(t0))
+
+
+def _ms(t0: float) -> float:
+    return (time.perf_counter() - t0) * 1000
+
+
+def region_changed(planned: Frame, latest: Frame, x0: int, y0: int, x1: int, y1: int, thresh: float = 6.0) -> bool:
+    a = planned.gray_crop(x0, y0, x1, y1)
+    b = latest.gray_crop(x0, y0, x1, y1)
+    if a.shape != b.shape or a.size == 0:
+        return True
+    return float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) > thresh
