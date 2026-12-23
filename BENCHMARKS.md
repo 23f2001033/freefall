@@ -2,7 +2,7 @@
 
 The comparison runs Freefall against the traditional sequential computer-use loop on the same machine. Both use the same model, prompt, screenshot size, speech recognizer and input code, and every run hears identical audio. Only the pipeline differs.
 
-All numbers below come from one full run on 24 December 2026, 02:50–03:45 IST (`python -m bench.all`), plus the re-run of the two waiting scenarios described under *Waiting for a condition*. Raw rows are in [bench/results/](bench/results/), and every trial also writes a timeline that opens in Perfetto.
+All numbers below come from one full run on 24 December 2026, 02:50–03:55 IST (`python -m bench.all`), plus the re-run of the two waiting scenarios described under *Waiting for a condition*. Raw rows are in [bench/results/](bench/results/), and every trial also writes a timeline that opens in Perfetto.
 
 ## Summary
 
@@ -225,5 +225,6 @@ Re-localization went from 13–17 ms with an exhaustive search to about 5 ms wit
 
 - **Synthetic voices.** SAPI voices are cleaner and more regular than people. The end-of-turn and recognition numbers are best-case for audio quality, and the *same* audio is used for both agents.
 - **One machine, one network.** Model latency depends on the network path and on Google's load at the time, so the percentiles are reported, not just the median.
+- **Speculation may slow the model a little on a busy free tier.** In the ablation ladder, the model's median time to its first command was 1.2 s without speculation and 1.9 s with it (six trials each). Speculation sends overlapping calls in short bursts, and a loaded free tier may queue them. The net effect was still positive (1,461 → 1,265 ms at the median), but a paid tier is the place to measure this properly.
 - **Fast path reported separately.** "Click approve" resolved through the accessibility tree never calls the model. Trial rows record whether the fast path was used, so model-path latency can be read on its own.
 - **The arena is a web page.** Real applications vary more, but the same mechanisms apply. The agent uses the screen and UI Automation, nothing arena-specific.
