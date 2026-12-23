@@ -95,6 +95,8 @@ ws.onmessage = (m) => {
   } else if (msg.type === "banner") {
     document.getElementById("banner").classList.add("on");
     requestAnimationFrame(() => send({type: "banner_shown"}));
+  } else if (msg.type === "caption") {   // demo: replace the header text, keep the layout
+    document.getElementById("trial").textContent = msg.text || "";
   } else if (msg.type === "blank") {
     document.querySelectorAll(".btn").forEach(b => b.remove());
     document.getElementById("trial").textContent = msg.text || "";

@@ -113,6 +113,25 @@ def test_guard_same_moved_gone_ambiguous():
     assert g.check(planned, _frame(twin, 5), 400, 300).verdict == "stale"
 
 
+def test_guard_colour_breaks_same_label_tie():
+    # target and a same-label decoy in another colour, both pushed 110 px down:
+    # grayscale matches both equally, colour picks the target
+    g = TargetGuard()
+
+    def scene(dy):
+        img = _screen((400, 300 + dy))
+        x, y = 400, 430 + dy
+        cv2.rectangle(img, (x - 70, y - 22), (x + 70, y + 22), (40, 40, 210), -1)
+        cv2.putText(img, "Export", (x - 45, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+        return img
+
+    r = g.check(_frame(scene(0), 1), _frame(scene(110), 2), 400, 300)
+    assert r.verdict == "relocated" and abs(r.x - 400) <= 2 and abs(r.y - 410) <= 2, r
+    # and clicking the decoy follows the decoy
+    r = g.check(_frame(scene(0), 1), _frame(scene(110), 2), 400, 430)
+    assert r.verdict == "relocated" and abs(r.x - 400) <= 2 and abs(r.y - 540) <= 2, r
+
+
 # Smart Turn features: optimized path == naive path
 def _naive_features(audio):
     x = audio.astype(np.float64)

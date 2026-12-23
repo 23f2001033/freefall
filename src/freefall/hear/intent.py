@@ -100,7 +100,7 @@ class IntentTracker:
                 t_commit=t,
                 p_turn=e.p_turn,
             )
-            self.tel.instant("intent.commit", "listen", v=st.version, text=e.text, p=e.p_turn)
+            self.tel.instant("intent.commit", "listen", v=st.version, text=e.text, p=e.p_turn, t_voice=e.t_last_voice)
             self._set(st)
         elif e.kind == "discard":
             if e.utt_id == s.utt_id:
@@ -120,5 +120,5 @@ class IntentTracker:
             t_commit=t,
             injected=True,
         )
-        self.tel.instant("intent.commit", "listen", v=st.version, text=text, injected=True)
+        self.tel.instant("intent.commit", "listen", v=st.version, text=text, injected=True, t_voice=st.t_last_voice)
         self._set(st)

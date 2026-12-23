@@ -169,7 +169,13 @@ def make_trial(scenario: str, n: int, seed: int) -> Trial:
             utt = f"click {tgt['label'].lower()}"
         return Trial(scenario, n, utt, spec, target=tgt["id"])
     if scenario == "moving":
-        return Trial(scenario, n, f"click the {tgt['label'].lower()} button", spec, target=tgt["id"], perturb="shift")
+        # Q2. The same-label decoy makes it a vision task for every agent: the accessibility fast
+        # path cannot resolve "click the blue export" when two Export buttons exist, so the model
+        # really is generating coordinates when the layout shifts.
+        decoy_color = r.choice([c for c in COLORS if c != tgt["color"]])
+        buttons.append({"id": "decoy", "label": tgt["label"], "color": decoy_color})
+        utt = f"click the {tgt['color']} {tgt['label'].lower()} button"
+        return Trial(scenario, n, utt, spec, target=tgt["id"], perturb="shift")
     if scenario == "correction":
         other = buttons[1]
         utt = f"click {other['label'].lower()}, no wait, click {tgt['label'].lower()}"

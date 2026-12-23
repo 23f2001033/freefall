@@ -10,6 +10,10 @@ in the newest frame:
                                       a few ms (coarse-to-fine match), no extra model call
 * changed and not found, or        -> stale: drop the command and replan on a
   ambiguous (two equally good spots)  fresh frame
+
+The search runs on grayscale, which cannot tell two same-label buttons of different
+colours apart. When it finds two equally good spots, colour decides between them, and
+only a clear colour difference counts.
 """
 
 from __future__ import annotations
@@ -80,20 +84,31 @@ class TargetGuard:
         found = self._locate(win, old)
         if found is None:
             return GuardResult("stale", x, y, mad=mad, reason="target not found", ms=_ms(t0))
-        (lx, ly), best, second = found
+        (lx, ly), best, second, other = found
         if best < self.match_thresh:
             return GuardResult("stale", x, y, score=best, mad=mad, reason="target not found", ms=_ms(t0))
-        if second >= best - self.ambiguity_margin:
-            return GuardResult("stale", x, y, score=best, mad=mad, reason="ambiguous match", ms=_ms(t0))
-        # Offset of the click point inside the patch is preserved.
         px0, py0 = max(0, x0), max(0, y0)
+        reason = ""
+        if second >= best - self.ambiguity_margin:
+            # Same shape twice (e.g. two "Export" buttons). Normalized grayscale correlation
+            # ignores fill colour, so let colour decide; if it cannot, never guess.
+            ph, pw = old.shape
+            ref = _bgr_crop(planned, px0, py0, pw, ph)
+            ma = _bgr_mad(ref, _bgr_crop(latest, wx0 + lx, wy0 + ly, pw, ph))
+            mb = _bgr_mad(ref, _bgr_crop(latest, wx0 + other[0], wy0 + other[1], pw, ph))
+            if mb < ma:
+                (lx, ly), ma, mb = other, mb, ma
+            if not (ma <= 2 * self.same_mad and mb >= ma + 2 * self.same_mad):
+                return GuardResult("stale", x, y, score=best, mad=mad, reason="ambiguous match", ms=_ms(t0))
+            reason = "colour tie-break"
+        # Offset of the click point inside the patch is preserved.
         nx = wx0 + lx + (x - px0)
         ny = wy0 + ly + (y - py0)
-        return GuardResult("relocated", int(nx), int(ny), score=best, mad=mad, ms=_ms(t0))
+        return GuardResult("relocated", int(nx), int(ny), score=best, mad=mad, ms=_ms(t0), reason=reason)
 
 
-    def _locate(self, win: np.ndarray, tpl: np.ndarray) -> tuple[tuple[int, int], float, float] | None:
-        """Best match of `tpl` in `win`: ((x, y), best score, best score elsewhere).
+    def _locate(self, win: np.ndarray, tpl: np.ndarray) -> tuple[tuple[int, int], float, float, tuple[int, int]] | None:
+        """Best match of `tpl` in `win`: ((x, y), best score, best score elsewhere, where that is).
 
         Coarse to fine: correlate at half resolution (16x fewer multiply-adds), keep
         the best peak and the best peak outside it, then re-score both at full
@@ -126,14 +141,24 @@ class TargetGuard:
         if not scored:
             return None
         best, loc = scored[0]
-        second = scored[1][0] if len(scored) > 1 and abs(scored[1][1][0] - loc[0]) + abs(scored[1][1][1] - loc[1]) > 2 else -1.0
-        if len(scored) > 1 and second > best:  # the runner-up re-scored higher at full resolution
-            best, second, loc = second, best, scored[1][1]
-        return loc, best, second
+        distinct = len(scored) > 1 and abs(scored[1][1][0] - loc[0]) + abs(scored[1][1][1] - loc[1]) > 2
+        second, other = (scored[1][0], scored[1][1]) if distinct else (-1.0, loc)
+        if distinct and second > best:  # the runner-up re-scored higher at full resolution
+            best, second, loc, other = second, best, other, loc
+        return loc, best, second, other
 
 
 def _ms(t0: float) -> float:
     return (time.perf_counter() - t0) * 1000
+
+
+def _bgr_crop(frame: Frame, x0: int, y0: int, w: int, h: int) -> np.ndarray:
+    return frame.bgr[max(0, y0) : max(0, y0) + h, max(0, x0) : max(0, x0) + w]
+
+
+def _bgr_mad(a: np.ndarray, b: np.ndarray) -> float:
+    """Mean absolute difference over all three channels; inf when the crops differ in size (frame edge)."""
+    return float(cv2.absdiff(a, b).mean()) if a.shape == b.shape and a.size else float("inf")
 
 
 def region_changed(planned: Frame, latest: Frame, x0: int, y0: int, x1: int, y1: int, thresh: float = 6.0) -> bool:
