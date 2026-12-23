@@ -22,14 +22,14 @@
          box-shadow:0 1px 2px rgba(0,0,0,.12); cursor:pointer; }
   .btn:active { filter:brightness(.92); }
   .blue{background:#2563eb}.red{background:#dc2626}.green{background:#16a34a}.orange{background:#ea580c}.purple{background:#7c3aed}.gray{background:#4b5563}.teal{background:#0d9488}.pink{background:#db2777}
-  #banner { position:absolute; right:28px; bottom:28px; width:420px; padding:18px 20px; border-radius:12px; background:#111827; color:#f9fafb;
+  #banner { position:absolute; right:28px; bottom:28px; width:420px; padding:18px 20px; border-radius:12px; background:#111827; color:#f9fafb; z-index:10;
             box-shadow:0 10px 30px rgba(0,0,0,.25); display:none; }
   #banner.on { display:block; }
   #banner .t { font-weight:600; font-size:17px; margin-bottom:6px; }
   #banner .d { color:#d1d5db; font-size:14px; margin-bottom:12px; }
   #banner button { height:36px; padding:0 18px; border-radius:8px; border:0; background:#f59e0b; color:#111827; font-weight:700; font-size:15px; cursor:pointer; }
   #ticker { position:absolute; left:24px; bottom:20px; color:var(--muted); font-size:13px; font-variant-numeric: tabular-nums; }
-  #toast { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#16a34a; color:white; padding:6px 14px; border-radius:8px; font-size:14px; display:none; }
+  #toast { z-index:11; position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#16a34a; color:white; padding:6px 14px; border-radius:8px; font-size:14px; display:none; }
 </style>
 </head>
 <body>

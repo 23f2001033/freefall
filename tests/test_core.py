@@ -137,3 +137,14 @@ def test_turn_features_match_naive():
 
 
 _ = asyncio
+
+
+def test_dangling_text_gate():
+    from freefall.hear.asr import dangling
+
+    unfinished = ["Click the", "click the red button,", "When the update banner appears,", "When the update banner appears",
+                  "If a popup shows up,", "open the", "type hello and"]
+    finished = ["Click the red button.", "Click the red button, no wait, the green one.", "When the update banner appears, click dismiss.",
+                "If a popup shows up, close it.", "Open settings.", "Scroll down.", "Search for invoices."]
+    assert [t for t in unfinished if not dangling(t)] == []
+    assert [t for t in finished if dangling(t)] == []

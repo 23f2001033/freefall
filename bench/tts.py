@@ -15,6 +15,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # never flash a console window
+
 AUDIO_DIR = Path(__file__).resolve().parent / "audio"
 
 _PS = r"""
@@ -36,7 +38,7 @@ def voices() -> list[str]:
         "Add-Type -AssemblyName System.Speech; "
         "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | % { $_.VoiceInfo.Name }"
     )
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=NO_WINDOW)
     return [v.strip() for v in out.stdout.splitlines() if v.strip()]
 
 
@@ -58,7 +60,7 @@ def synth(text: str, voice: str = "", rate: int = 1) -> Path:
     if path.exists():
         return path
     script = _PS.format(voice=voice.replace("'", "''"), rate=rate, path=str(path).replace("'", "''"))
-    subprocess.run(["powershell", "-NoProfile", "-Command", script], input=text, text=True, check=True, capture_output=True)
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], input=text, text=True, check=True, capture_output=True, creationflags=NO_WINDOW)
     return path
 
 

@@ -25,7 +25,7 @@ from ..act.commands import Command, LineParser
 from ..act.guard import region_changed
 from ..core.slot import LatestSlot
 from ..core.telemetry import Telemetry, now
-from ..hear.asr import looks_actionable, normalize
+from ..hear.asr import dangling, looks_actionable, normalize
 from ..hear.intent import IntentState, IntentTracker
 from ..perception.frame import Frame
 from ..task import Task
@@ -147,13 +147,15 @@ class Thinker:
                 self.executor.hold()
                 self.tel.instant("barge_in", "infer", task=task.id)
 
-        # Speculation on stable partials.
+        # Speculation on stable partials. A settled partial (decoded at a pause: all the
+        # words there are unless speech resumes) needs no stability wait. Obviously
+        # unfinished text ("click the", "when the banner appears,") is never worth a call.
         if self.cfg.speculate and st.status in ("speaking", "paused") and st.text:
             cur = self.spec.norm if self.spec else None
             if st.norm != cur:
                 age = t - st.t_update
-                stable_s = self.cfg.spec_stable_ms / 1000
-                if age >= stable_s and looks_actionable(st.norm):
+                stable_s = 0.0 if st.settled else self.cfg.spec_stable_ms / 1000
+                if age >= stable_s and looks_actionable(st.norm) and not dangling(st.text):
                     self._start_spec(st)
                 elif age < stable_s:
                     loop.call_later(stable_s - age + 0.003, self.poke)

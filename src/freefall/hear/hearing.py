@@ -6,58 +6,38 @@ Runs in its own thread, so audio processing never waits on the event loop.
                        ▲                             │
                        └────────── voice ────────────┘   (a pause inside a sentence)
 
-* Partials: the utterance is re-decoded every `partial_every_ms` while speaking.
-  Each new wording is emitted, so inference can speculate and the HUD can show it.
-* At a pause, the final decode and the Smart Turn check run in parallel (ORT
-  releases the GIL). The transcript is therefore ready the moment the turn is
-  declared complete.
+* Partials: the utterance is re-decoded every 250 ms while speaking, on a worker
+  thread, so VAD keeps up with the audio while a decode runs. Each new wording is
+  emitted, so inference can speculate and the HUD can show it.
+* The moment a pause starts (64 ms of silence), everything said so far is decoded.
+  That transcript is "settled": it is all the words there are unless speech
+  resumes. It is emitted at once, so speculation can start on the final words
+  before the turn is even judged, and the turn checks reuse it instead of
+  re-decoding silence (a re-decode can hallucinate a word into a half-sentence).
+* At 100 ms of silence, Smart Turn judges the audio. Its result plus the text gate
+  decides the commit. A second check at 450 ms, then a forced commit at max_silence.
+* All ASR work runs on one worker thread (the recognizer is never used
+  concurrently); Smart Turn has its own, so the two overlap.
 * `fixed` endpointing (the traditional baseline) waits `fixed_silence_ms` of
   silence, then transcribes.
 """
 
 from __future__ import annotations
 
-import re
 import threading
 from collections import deque
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
 
 from ..config import MODELS_DIR, Config
 from ..core.telemetry import Telemetry, now
-from .asr import _ACTION_WORDS, Transcriber, looks_actionable, normalize
+from .asr import Transcriber, dangling, looks_actionable, normalize
 from .sources import SR, AudioSource
 from .turn import SmartTurn
 from .vad import WINDOW, SileroVad
-
-_DANGLING = re.compile(
-    r"\b(the|a|an|to|and|or|on|in|of|for|with|at|my|your|this|that|these|those|click|open|type|press|select|"
-    r"choose|go|no|wait|um|uh|er|then|but|is|into|onto|from|like|please|so)$"
-)
-
-
-_CONDITION = re.compile(r"^(when|whenever|if|once|after|before|until|as soon as|while|in case)\b")
-
-
-def dangling(text: str) -> bool:
-    """Text-side turn check: is the utterance obviously unfinished? Any of:
-
-    * it ends in a function word: "click the…"
-    * it ends in a comma, colon or dash: "when the banner appears,"
-      (the ASR punctuates, and a speaker's pause at a comma sounds final to an audio model)
-    * it is only a condition so far: "when the update banner appears", with no command after it
-    """
-    if text.rstrip().endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026")):
-        return True
-    norm = normalize(text)
-    if _DANGLING.search(norm):
-        return True
-    m = _CONDITION.match(norm)
-    return bool(m) and not _ACTION_WORDS.search(norm[m.end():])
-
 
 PREROLL_S = 0.3
 PAUSE_WINDOWS = 2  # 2 x 32 ms of non-speech -> pause
@@ -73,6 +53,7 @@ class HearingEvent:
     t_last_voice: float | None = None
     p_turn: float | None = None
     final: bool = False
+    settled: bool = False  # partial that covers all speech so far (decoded at a pause)
 
 
 class Hearing:
@@ -84,8 +65,9 @@ class Hearing:
         self.vad = SileroVad(str(MODELS_DIR / "silero_vad_v5.onnx"), threshold=cfg.vad_threshold)
         self.turn = SmartTurn(str(MODELS_DIR / "smart-turn-v3.2-cpu.onnx")) if cfg.endpointing == "smart_turn" else None
         self.asr = Transcriber()
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hear-work")
-        self.partial_every = 0.25
+        self.asr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hear-asr")
+        self.turn_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hear-turn")
+        self.partial_every = cfg.partial_every_ms / 1000
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="listen", daemon=True)
         self.muted = threading.Event()  # set: ignore audio (e.g. while the benchmark resets)
@@ -99,7 +81,11 @@ class Hearing:
         self._stop.set()
         self.src.stop()
         self._thread.join(timeout=2)
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.asr_pool.shutdown(wait=False, cancel_futures=True)
+        self.turn_pool.shutdown(wait=False, cancel_futures=True)
+
+    def _decode(self, audio: np.ndarray) -> Future:
+        return self.asr_pool.submit(self.asr.transcribe, audio)
 
     # main loop
     def _run(self) -> None:
@@ -115,6 +101,10 @@ class Hearing:
         voice_flagged = False
         vad_samples = 0  # samples fed to VAD so far (to timestamp windows)
         block_end_t = 0.0
+        partial_fut: Future | None = None  # background partial decode while speaking
+        pause_fut: Future | None = None  # decode of everything said before the current pause
+        pause_text: str | None = None
+        pause_sent = False
 
         def audio() -> np.ndarray:
             return np.concatenate(utt) if utt else np.zeros(0, np.float32)
@@ -164,32 +154,46 @@ class Hearing:
                     self._utt_id += 1
                     utt = list(ring)
                     state, last_text, last_partial_t, pause_checked = "speaking", "", now(), 0
+                    partial_fut = pause_fut = None
                     ev("start")
                 continue
 
             utt.append(block)
             t = now()
             if state == "speaking":
+                if partial_fut is not None and partial_fut.done():
+                    text = partial_fut.result() if partial_fut.exception() is None else None
+                    partial_fut = None
+                    if text and normalize(text) != normalize(last_text):
+                        last_text = text
+                        ev("partial", text=text, t_last_voice=last_voice_t)
                 if unvoiced_run >= PAUSE_WINDOWS:
                     state, pause_checked = "paused", 0
                     ev("pause", t_last_voice=last_voice_t)
-                elif t - last_partial_t >= self.partial_every:
+                    partial_fut = None  # superseded by the pause decode
+                    pause_text, pause_sent = None, False
+                    pause_fut = self._decode(audio()) if self.cfg.endpointing != "fixed" else None
+                elif partial_fut is None and t - last_partial_t >= self.partial_every:
                     last_partial_t = t
-                    text = self.asr.transcribe(audio())
-                    if normalize(text) != normalize(last_text):
-                        last_text = text
-                        ev("partial", text=text, t_last_voice=last_voice_t)
+                    partial_fut = self._decode(audio())
                     continue
             if state == "paused":
                 if unvoiced_run == 0 and voiced_run > 0:
                     state = "speaking"
+                    pause_fut, pause_text = None, None
                     ev("resume")
                     continue
+                if pause_fut is not None and pause_text is None and pause_fut.done():
+                    pause_text = pause_fut.result() if pause_fut.exception() is None else ""
+                if pause_text and not pause_sent:
+                    pause_sent = True
+                    last_text = pause_text
+                    ev("partial", text=pause_text, t_last_voice=last_voice_t, settled=True)
                 silence = t - last_voice_t
                 commit = None
                 if self.cfg.endpointing == "fixed":
                     if silence >= self.cfg.fixed_silence_ms / 1000:
-                        text = self.asr.transcribe(audio())
+                        text = self._decode(audio()).result()
                         commit = (text, None)
                 else:
                     first_check = pause_checked == 0 and silence >= self.cfg.turn_check_ms / 1000
@@ -197,9 +201,12 @@ class Hearing:
                     if first_check or second_check:
                         pause_checked += 1
                         a = audio()
-                        f_text = self.pool.submit(self.asr.transcribe, a)
-                        f_turn = self.pool.submit(self.turn.probability, a)
-                        text, p = f_text.result(), f_turn.result()
+                        f_turn = self.turn_pool.submit(self.turn.probability, a)
+                        if pause_text is None:
+                            # No voice since the pause began, so the words are those decoded then.
+                            fut = pause_fut or self._decode(a)
+                            pause_text = fut.result() if fut.exception() is None else ""
+                        text, p = pause_text, f_turn.result()
                         self.tel.instant("hear.turn_check", "listen", p=p, silence_ms=silence * 1000, text=text)
                         # Commit only if the audio model says "done" AND the words don't dangle.
                         # A dangling transcript waits for more speech or for max_silence.
@@ -210,7 +217,7 @@ class Hearing:
                             last_text = text
                             ev("partial", text=text, t_last_voice=last_voice_t, p_turn=p)
                     elif silence >= self.cfg.max_silence_ms / 1000:
-                        commit = (self.asr.transcribe(audio()), None)
+                        commit = (self._decode(audio()).result(), None)
                 if commit is not None:
                     text, p = commit
                     if text and not self._voice_pending():
@@ -219,9 +226,12 @@ class Hearing:
                         ev("discard")
                     else:
                         state = "speaking"
+                        pause_fut, pause_text = None, None
                         ev("resume")
                         continue
                     state, utt, voiced_run, unvoiced_run = "idle", [], 0, 0
+                    partial_fut = pause_fut = None
+                    pause_text = None
                     ring.clear()
 
     def _voice_pending(self) -> bool:

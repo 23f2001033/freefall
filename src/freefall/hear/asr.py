@@ -61,3 +61,29 @@ _ACTION_WORDS = re.compile(
 def looks_actionable(norm_text: str) -> bool:
     """Has a command verb and at least one more word."""
     return len(norm_text.split()) >= 2 and bool(_ACTION_WORDS.search(norm_text))
+
+
+_DANGLING = re.compile(
+    r"\b(the|a|an|to|and|or|on|in|of|for|with|at|my|your|this|that|these|those|click|open|type|press|select|"
+    r"choose|go|no|wait|um|uh|er|then|but|is|into|onto|from|like|please|so)$"
+)
+
+
+_CONDITION = re.compile(r"^(when|whenever|if|once|after|before|until|as soon as|while|in case)\b")
+
+
+def dangling(text: str) -> bool:
+    """Text-side turn check: is the utterance obviously unfinished? Any of:
+
+    * it ends in a function word: "click the…"
+    * it ends in a comma, colon or dash: "when the banner appears,"
+      (the ASR punctuates, and a speaker's pause at a comma sounds final to an audio model)
+    * it is only a condition so far: "when the update banner appears", with no command after it
+    """
+    if text.rstrip().endswith((",", ";", ":", "-", "\u2013", "\u2014", "\u2026")):
+        return True
+    norm = normalize(text)
+    if _DANGLING.search(norm):
+        return True
+    m = _CONDITION.match(norm)
+    return bool(m) and not _ACTION_WORDS.search(norm[m.end():])

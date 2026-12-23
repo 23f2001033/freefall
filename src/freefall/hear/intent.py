@@ -27,6 +27,7 @@ class IntentState:
     t_commit: float | None = None
     p_turn: float | None = None
     injected: bool = False  # typed instruction (no speech)
+    settled: bool = False  # the text covers all speech so far (decoded at a pause): no need to wait for it to stabilize
 
     @property
     def norm(self) -> str:
@@ -76,6 +77,7 @@ class IntentTracker:
                     t_update=t if changed else s.t_update,
                     t_last_voice=e.t_last_voice,
                     p_turn=e.p_turn,
+                    settled=e.settled,
                 )
             )
             if changed:
@@ -85,7 +87,7 @@ class IntentTracker:
                 self._set(replace(s, status="paused", t_last_voice=e.t_last_voice))
         elif e.kind == "resume":
             if e.utt_id == s.utt_id:
-                self._set(replace(s, status="speaking"))
+                self._set(replace(s, status="speaking", settled=False))
         elif e.kind == "commit":
             st = replace(
                 s,

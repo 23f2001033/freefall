@@ -24,6 +24,23 @@ from freefall.core.win import make_dpi_aware
 OUT = Path(__file__).resolve().parent / "results" / "micro.json"
 
 
+def arena_scene() -> np.ndarray:
+    """1080p scene of labeled, colored buttons (like bench/arena), BGR."""
+    img = np.full((1080, 1920, 3), (249, 246, 244), np.uint8)
+    img[:100] = (55, 41, 31)
+    labels = ["Export", "Archive", "Refresh", "Invoice", "Reports", "Upload", "Share", "Delete", "Merge", "Filter",
+              "Print", "Publish", "Preview", "Backup", "Rename", "Schedule", "Approve", "Download", "Compare", "Invite"]
+    colors = [(235, 99, 37), (38, 38, 220), (74, 163, 22), (12, 88, 234), (237, 58, 124), (99, 85, 75), (136, 148, 13), (119, 39, 219)]
+    for i, lab in enumerate(labels):
+        cx, cy = 200 + (i % 5) * 380, 220 + (i // 5) * 220
+        if i == 12:
+            cx, cy = 960, 560
+        cv2.rectangle(img, (cx - 150, cy - 46), (cx + 150, cy + 46), colors[i % len(colors)], -1)
+        (tw, th), _ = cv2.getTextSize(lab, cv2.FONT_HERSHEY_DUPLEX, 1.3, 2)
+        cv2.putText(img, lab, (cx - tw // 2, cy + th // 2), cv2.FONT_HERSHEY_DUPLEX, 1.3, (255, 255, 255), 2, cv2.LINE_AA)
+    return img
+
+
 def timeit(fn, n=30, warm=3) -> dict:
     for _ in range(warm):
         fn()
@@ -109,12 +126,23 @@ def main() -> None:
     from freefall.act.guard import TargetGuard
     from freefall.perception.frame import Frame
 
-    fa = Frame(1, 0, frame, small_a, np.zeros((1, 1), bool), 0)
-    shifted = np.roll(frame, 110, axis=0)
+    # The guard needs texture to track: use a deterministic arena-like scene (labeled buttons),
+    # not whatever happens to be on the desktop (a flat desktop makes the guard return early).
+    scene = arena_scene()
+    sa = downscale_gray(scene)
+    fa = Frame(1, 0, scene, sa, np.zeros((1, 1), bool), 0)
+    shifted = np.vstack([np.full((110, scene.shape[1], 3), (199, 243, 254), np.uint8), scene[:-110]])  # notification bar
     fb = Frame(2, 0, shifted, downscale_gray(shifted), np.zeros((1, 1), bool), 0)
+    gone = scene.copy()
+    gone[500:620, 800:1120] = (249, 246, 244)
+    fc = Frame(4, 0, gone, downscale_gray(gone), np.zeros((1, 1), bool), 0)
     g = TargetGuard()
-    res["guard_same"] = timeit(lambda: g.check(fa, Frame(3, 0, frame, small_a, np.zeros((1, 1), bool), 0), 960, 540))
-    res["guard_relocate"] = timeit(lambda: g.check(fa, fb, 960, 540))
+    tx, ty = 960, 560  # center of a button
+    assert g.check(fa, fb, tx, ty).verdict == "relocated", g.check(fa, fb, tx, ty)
+    assert g.check(fa, fc, tx, ty).verdict == "stale"
+    res["guard_same"] = timeit(lambda: g.check(fa, Frame(3, 0, scene.copy(), sa, np.zeros((1, 1), bool), 0), tx, ty))
+    res["guard_relocate"] = timeit(lambda: g.check(fa, fb, tx, ty))
+    res["guard_stale"] = timeit(lambda: g.check(fa, fc, tx, ty))
 
     from bench.tts import load, synth
     from freefall.config import MODELS_DIR

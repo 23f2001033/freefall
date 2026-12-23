@@ -40,6 +40,7 @@ class Config:
     max_silence_ms: int = 1200  # commit anyway after this much silence
     vad_threshold: float = 0.5
     mic_device: str | None = None
+    partial_every_ms: int = 250  # re-decode cadence while speaking (on a worker thread)
 
     # pipeline optimizations (each can be ablated)
     streaming: bool = True  # stream model output, execute each command as soon as its line is complete

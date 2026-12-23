@@ -1,0 +1,21 @@
+{
+  "author": "[Your name]",
+  "date": "December 2026",
+  "model": "Gemini 3.5 Flash-Lite",
+  "e2e_traditional_p50_ms": null,
+  "e2e_freefall_p50_ms": null,
+  "e2e_freefall_p90_ms": null,
+  "e2e_under_1s": null,
+  "moving_wrong_clicks_traditional": null,
+  "moving_wrong_clicks_freefall": null,
+  "watch_calls_traditional": null,
+  "watch_calls_freefall": null,
+  "commit_fixed_p50_ms": 630,
+  "commit_smart_p50_ms": 234,
+  "pipeline_commit_p50_ms": 188,
+  "pipeline_dispatch_full_p50_ms": 569,
+  "pipeline_dispatch_nospec_p50_ms": 809,
+  "pipeline_calls_per_utt": 2.56,
+  "idle_cpu_before_pct": 57,
+  "idle_cpu_after_pct": 25
+}

@@ -15,3 +15,4 @@ build/
 ~$*.docx
 bench/results/trace-*.json
 bench/results/smoke-*
+docs/challenges/node_modules/
