@@ -141,7 +141,7 @@ def chart_ladder(rows: list[dict], path: Path) -> None:
     y = np.arange(len(labels))
     colors = [ORANGE if a == "traditional" else BLUE for a in labels]
     ax.barh(y, meds, height=0.5, color=colors, edgecolor="white", linewidth=2, zorder=3)
-    for i, (m, p) in enumerate(zip(meds, p90s)):
+    for i, (m, p) in enumerate(zip(meds, p90s, strict=True)):
         if p == p:
             ax.plot([m, p], [i, i], color=MUTED, linewidth=1.2, zorder=2)
         delta = "" if i == 0 else f"  ({m - meds[i - 1]:+,.0f})"
@@ -169,7 +169,7 @@ def chart_breakdown(rows: list[dict], path: Path) -> None:
         model = max(0.0, total - commit) if commit == commit else total
         segs = [commit, model, 0.0]
         left = 0.0
-        for k, (v, c) in enumerate(zip(segs, STAGE)):
+        for k, (v, c) in enumerate(zip(segs, STAGE, strict=True)):
             if v <= 0:
                 continue
             ax.barh(i, v, left=left, height=0.5, color=c, edgecolor="white", linewidth=2)
@@ -188,7 +188,7 @@ def chart_breakdown(rows: list[dict], path: Path) -> None:
 def chart_hearing(rows: list[dict], path: Path) -> None:
     plt = setup_mpl()
     fig, ax = plt.subplots(figsize=(9, 1.9))
-    for i, (mode, label, color) in enumerate([("fixed", "Fixed 500 ms silence", ORANGE), ("smart_turn", "Smart Turn + parallel decode", BLUE)]):
+    for i, (mode, color) in enumerate([("fixed", ORANGE), ("smart_turn", BLUE)]):
         xs = [r["latency_ms"] for r in rows if r["mode"] == mode and r["latency_ms"] is not None and r["commits"] == 1]
         if not xs:
             continue

@@ -263,7 +263,9 @@ async def run_trial(agent, arena: Arena, mic: VirtualMic, tel: Telemetry, trial:
     t_commit = first("intent.commit")
     t_req = first("model.request")
     t_cmd = first("model.first_command")
-    ms = lambda a, b: None if a is None or b is None else round((a - b) * 1000, 1)
+    def ms(a, b):
+        return None if a is None or b is None else round((a - b) * 1000, 1)
+
     usage1 = agent.model.usage
     row = {
         "scenario": trial.scenario,

@@ -13,7 +13,6 @@ import argparse
 import asyncio
 import sys
 import time
-from pathlib import Path
 
 from .config import ROOT, Config, gemini_api_key
 from .core.telemetry import Telemetry
@@ -99,8 +98,9 @@ async def _run(args: argparse.Namespace) -> int:
 
 
 async def _doctor(args: argparse.Namespace) -> int:
-    from .config import ASR_DIR, MODELS_DIR
+    from .config import MODELS_DIR
     from .core.win import make_dpi_aware, screen_size
+    from .hear.asr import PARAKEET
 
     ok = True
 
@@ -111,9 +111,8 @@ async def _doctor(args: argparse.Namespace) -> int:
 
     make_dpi_aware()
     print("models")
-    for f in ["silero_vad_v5.onnx", "smart-turn-v3.2-cpu.onnx", "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8/encoder.int8.onnx"]:
-        check(f, (MODELS_DIR / f).exists())
-    _ = ASR_DIR
+    for f in [MODELS_DIR / "silero_vad_v5.onnx", MODELS_DIR / "smart-turn-v3.2-cpu.onnx", PARAKEET / "encoder.int8.onnx"]:
+        check(f.relative_to(MODELS_DIR).as_posix(), f.exists(), "" if f.exists() else "run: python scripts/download_models.py")
     print("screen")
     w, h = screen_size()
     check("physical resolution", True, f"{w}x{h}")
@@ -195,5 +194,3 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 
-
-_ = Path

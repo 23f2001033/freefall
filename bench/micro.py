@@ -52,7 +52,7 @@ def animated_window(stop: threading.Event) -> None:
             root.destroy()
             return
         k[0] += 1
-        c.configure(bg="#%02x%02x%02x" % (k[0] * 37 % 256, k[0] * 91 % 256, k[0] * 13 % 256))
+        c.configure(bg=f"#{k[0] * 37 % 256:02x}{k[0] * 91 % 256:02x}{k[0] * 13 % 256:02x}")
         root.after(8, tick)
 
     tick()
@@ -116,11 +116,11 @@ def main() -> None:
     res["guard_same"] = timeit(lambda: g.check(fa, Frame(3, 0, frame, small_a, np.zeros((1, 1), bool), 0), 960, 540))
     res["guard_relocate"] = timeit(lambda: g.check(fa, fb, 960, 540))
 
+    from bench.tts import load, synth
     from freefall.config import MODELS_DIR
     from freefall.hear.asr import Transcriber
     from freefall.hear.turn import SmartTurn
     from freefall.hear.vad import SileroVad
-    from bench.tts import load, synth
 
     audio = load(synth("click the blue export button"))
     vad = SileroVad(str(MODELS_DIR / "silero_vad_v5.onnx"))

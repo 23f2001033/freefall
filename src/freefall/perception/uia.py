@@ -63,8 +63,8 @@ class Element:
 
     @property
     def center(self) -> tuple[int, int]:
-        l, t, r, b = self.rect
-        return (l + r) // 2, (t + b) // 2
+        left, top, right, bottom = self.rect
+        return (left + right) // 2, (top + bottom) // 2
 
 
 @dataclass
