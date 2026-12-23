@@ -296,6 +296,54 @@ def load_json(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+NUMBERS = ROOT / "docs" / "challenges" / "numbers.json"
+E2E = ("click", "moving", "correction", "type")  # scenarios timed from the last word (react is timed from the banner)
+
+
+def headline(main_rows: list[dict], watch: list[dict], idle: list[dict], hear: list[dict], pipe: list[dict]) -> dict:
+    """The numbers the challenges document quotes, computed from the same rows as the tables."""
+    out: dict = {}
+    for ag in ("traditional", "freefall"):
+        lat = [r["latency_ms"] for r in main_rows
+               if r["agent"] == ag and r["scenario"] in E2E and r["success"] and r["latency_ms"] is not None]
+        if lat:
+            out[f"e2e_{ag}_p50_ms"] = round(med(lat))
+            out[f"e2e_{ag}_p90_ms"] = round(pct(lat, 90))
+            out[f"e2e_{ag}_under_1s"] = f"{sum(x < 1000 for x in lat)} of {len(lat)}"
+        mv = [r for r in main_rows if r["agent"] == ag and r["scenario"] == "moving"]
+        if mv:
+            out[f"moving_wrong_clicks_{ag}"] = f"{sum(r['wrong_clicks'] + r['misses'] for r in mv)} in {len(mv)} trials"
+        cw = [r["calls_waiting"] for r in watch if r["agent"] == ag and r.get("calls_waiting") is not None]
+        if cw:
+            out[f"watch_calls_{ag}"] = round(med(cw))
+    cpu = [r["cpu_pct_of_one_core"] for r in idle if r["agent"] == "freefall"]
+    if cpu:
+        out["idle_cpu_after_pct"] = round(med(cpu))
+    for mode, key in (("fixed", "commit_fixed_p50_ms"), ("smart_turn", "commit_smart_p50_ms")):
+        xs = [r["latency_ms"] for r in hear if r["mode"] == mode and r["latency_ms"] is not None]
+        if xs:
+            out[key] = round(med(xs))
+    labels = list(dict.fromkeys(r["config"] for r in pipe))  # the newest run of each configuration wins
+    for prefix, key in (("full", "full"), ("no speculation", "nospec")):
+        lab = next((x for x in reversed(labels) if x.startswith(prefix)), None)
+        if lab is None:
+            continue
+        rs = [r for r in pipe if r["config"] == lab]
+        out[f"pipeline_dispatch_{key}_p50_ms"] = round(med([r["dispatch_ms"] for r in rs]))
+        if key == "full":
+            out["pipeline_commit_p50_ms"] = round(med([r["commit_ms"] for r in rs if r["commit_ms"] is not None and r["commit_ms"] > 0]))
+            out["pipeline_calls_per_utt"] = round(statistics.mean(r["calls"] for r in rs), 2)
+    return out
+
+
+def update_numbers(new: dict) -> list[str]:
+    nums = json.loads(NUMBERS.read_text(encoding="utf-8"))
+    changed = [f"{k}: {nums.get(k)} -> {v}" for k, v in new.items() if nums.get(k) != v]
+    nums.update(new)
+    NUMBERS.write_text(json.dumps(nums, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return changed
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--main", default=str(RES / "main-*.jsonl"))
@@ -339,6 +387,10 @@ def main() -> None:
     (RES / "summary.md").write_text(text, encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
     print(text)
+    changed = update_numbers(headline(main_rows, watch, idle, hear, pipe))
+    if changed:
+        print(f"\n{NUMBERS.relative_to(ROOT)} updated:\n  " + "\n  ".join(changed))
+        print("Rebuild the challenges document: cd docs/challenges && node build.js")
 
 
 if __name__ == "__main__":

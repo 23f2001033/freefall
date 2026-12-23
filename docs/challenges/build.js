@@ -37,7 +37,9 @@ const body = [
     ["Headline", "Traditional loop", "Freefall"],
     [
       ["Last spoken word \u2192 first action, p50 (real model)", v(N.e2e_traditional_p50_ms), v(N.e2e_freefall_p50_ms)],
-      ["Last word \u2192 end of turn detected, p50", v(N.commit_fixed_p50_ms), v(N.pipeline_commit_p50_ms)],
+      ["Last spoken word \u2192 first action, p90", v(N.e2e_traditional_p90_ms), v(N.e2e_freefall_p90_ms)],
+      ["Actions within 1 s of the last word", v(N.e2e_traditional_under_1s, ""), v(N.e2e_freefall_under_1s, "")],
+      ["Last word \u2192 end of turn detected, p50 (same audio)", v(N.commit_fixed_p50_ms), v(N.commit_smart_p50_ms)],
       ["Wrong clicks when the layout moves mid-generation", v(N.moving_wrong_clicks_traditional, ""), v(N.moving_wrong_clicks_freefall, "")],
       ["Model calls while waiting 20 s for a banner", v(N.watch_calls_traditional, ""), v(N.watch_calls_freefall, "")],
     ],
@@ -76,7 +78,7 @@ const body = [
       "- the **final speech decode**, so the text is ready the moment the turn is.",
       "A text gate then vetoes obviously unfinished utterances. A second check at 450 ms lets a complete command through if the audio model is unsure, and after 1.2 s of silence the turn commits anyway.",
     ],
-    `End of turn went from ${v(N.commit_fixed_p50_ms)} (500 ms timer plus decode) to about ${v(N.pipeline_commit_p50_ms)} at the median after the last word, on identical audio.`
+    `On identical audio, end of turn went from ${v(N.commit_fixed_p50_ms)} (500 ms timer plus decode) to ${v(N.commit_smart_p50_ms)} at the median after the last word.`
   ),
   ...challenge(
     "Smart Turn was too slow on a laptop CPU",
