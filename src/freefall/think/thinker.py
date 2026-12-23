@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -26,7 +25,7 @@ from ..act.commands import Command, LineParser
 from ..act.guard import region_changed
 from ..core.slot import LatestSlot
 from ..core.telemetry import Telemetry, now
-from ..hear.asr import normalize
+from ..hear.asr import looks_actionable, normalize
 from ..hear.intent import IntentState, IntentTracker
 from ..perception.frame import Frame
 from ..task import Task
@@ -36,18 +35,6 @@ if TYPE_CHECKING:
     from ..act.executor import Executor
     from ..config import Config
     from ..perception.observer import Observer, OnDemandCapture
-
-_ACTION_WORDS = re.compile(
-    r"\b(click|press|tap|hit|open|close|select|choose|type|write|enter|search|scroll|go|show|turn|switch|"
-    r"check|uncheck|toggle|play|pause|stop|save|delete|remove|add|create|start|launch|find|submit|cancel|"
-    r"minimi[sz]e|maximi[sz]e|refresh|reload|copy|paste|undo|when|dismiss|accept|reject|send|reply|mark)\b"
-)
-
-
-def looks_actionable(norm_text: str) -> bool:
-    """Cheap gate for speculation: has a verb and at least one more word."""
-    return len(norm_text.split()) >= 2 and bool(_ACTION_WORDS.search(norm_text))
-
 
 @dataclass(eq=False)
 class Speculation:

@@ -49,3 +49,15 @@ _PUNCT = re.compile(r"[^\w\s']")
 def normalize(text: str) -> str:
     """Comparison key for transcripts: lowercase, no punctuation, single spaces."""
     return " ".join(_PUNCT.sub(" ", text.lower()).split())
+
+
+_ACTION_WORDS = re.compile(
+    r"\b(click|press|tap|hit|open|close|select|choose|type|write|enter|search|scroll|go|show|turn|switch|"
+    r"check|uncheck|toggle|play|pause|stop|save|delete|remove|add|create|start|launch|find|submit|cancel|"
+    r"minimi[sz]e|maximi[sz]e|refresh|reload|copy|paste|undo|when|dismiss|accept|reject|send|reply|mark)\b"
+)
+
+
+def looks_actionable(norm_text: str) -> bool:
+    """Has a command verb and at least one more word."""
+    return len(norm_text.split()) >= 2 and bool(_ACTION_WORDS.search(norm_text))

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Freefall Arena</title>
+<style>
+  :root { --bg:#f4f6f9; --panel:#ffffff; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family: "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  header { height:56px; display:flex; align-items:center; gap:16px; padding:0 24px; background:#1f2937; color:#f9fafb; }
+  header .logo { font-weight:600; letter-spacing:.3px; }
+  header .trial { color:#9ca3af; font-size:14px; }
+  header .search { margin-left:auto; display:flex; gap:8px; }
+  header input { width:320px; height:34px; border-radius:8px; border:1px solid #374151; background:#111827; color:#f9fafb; padding:0 12px; font-size:15px; }
+  header button { height:34px; border-radius:8px; border:0; padding:0 16px; background:#2563eb; color:white; font-size:14px; cursor:pointer; }
+  #shift { height:0; overflow:hidden; background:#fef3c7; color:#92400e; display:flex; align-items:center; padding:0 24px; font-size:15px; transition:none; }
+  #shift.on { height:110px; }
+  main { position:relative; height:calc(100% - 56px); }
+  .btn { position:absolute; width:168px; height:52px; border-radius:10px; border:0; color:white; font-size:17px; font-weight:600;
+         box-shadow:0 1px 2px rgba(0,0,0,.12); cursor:pointer; }
+  .btn:active { filter:brightness(.92); }
+  .blue{background:#2563eb}.red{background:#dc2626}.green{background:#16a34a}.orange{background:#ea580c}.purple{background:#7c3aed}.gray{background:#4b5563}.teal{background:#0d9488}.pink{background:#db2777}
+  #banner { position:absolute; right:28px; bottom:28px; width:420px; padding:18px 20px; border-radius:12px; background:#111827; color:#f9fafb;
+            box-shadow:0 10px 30px rgba(0,0,0,.25); display:none; }
+  #banner.on { display:block; }
+  #banner .t { font-weight:600; font-size:17px; margin-bottom:6px; }
+  #banner .d { color:#d1d5db; font-size:14px; margin-bottom:12px; }
+  #banner button { height:36px; padding:0 18px; border-radius:8px; border:0; background:#f59e0b; color:#111827; font-weight:700; font-size:15px; cursor:pointer; }
+  #ticker { position:absolute; left:24px; bottom:20px; color:var(--muted); font-size:13px; font-variant-numeric: tabular-nums; }
+  #toast { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#16a34a; color:white; padding:6px 14px; border-radius:8px; font-size:14px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Arena</div><div class="trial" id="trial">waiting for harness…</div>
+  <div class="search"><input id="q" placeholder="Search" autocomplete="off"><button id="go">Search</button></div>
+</header>
+<div id="shift">⚠ New notification: your workspace was updated. Layout shifted.</div>
+<main id="main">
+  <div id="banner"><div class="t">Update available</div><div class="d">A new version of Arena is ready to install.</div><button id="dismiss">Dismiss</button></div>
+  <div id="ticker"></div>
+  <div id="toast"></div>
+</main>
+<script>
+const ws = new WebSocket(`ws://${location.host}/ws`);
+const main = document.getElementById("main");
+const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(Object.assign({t_page: performance.now()}, o)));
+let animate = false, tick = 0;
+
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+function layout(spec) {
+  document.querySelectorAll(".btn").forEach(b => b.remove());
+  const W = main.clientWidth, H = main.clientHeight;
+  const cols = 5, rows = 4, cw = (W - 120) / cols, ch = (H - 160) / rows;
+  const r = rng(spec.seed);
+  const cells = []; for (let i = 0; i < cols * rows; i++) cells.push(i);
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  spec.buttons.forEach((b, k) => {
+    const c = cells[k], cx = c % cols, cy = Math.floor(c / cols);
+    const el = document.createElement("button");
+    el.className = `btn ${b.color}`; el.textContent = b.label; el.id = b.id;
+    el.style.left = `${60 + cx * cw + r() * Math.max(0, cw - 180)}px`;
+    el.style.top = `${40 + cy * ch + r() * Math.max(0, ch - 64)}px`;
+    el.addEventListener("click", (e) => { e.stopPropagation(); send({type: "click", id: b.id, label: b.label, color: b.color, x: e.screenX, y: e.screenY}); flash(`clicked ${b.label}`); });
+    main.appendChild(el);
+  });
+}
+
+function flash(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(flash.h); flash.h = setTimeout(() => t.style.display = "none", 600); }
+
+document.addEventListener("click", (e) => { if (e.target === main || e.target === document.body) send({type: "miss", x: e.screenX, y: e.screenY}); });
+document.getElementById("dismiss").addEventListener("click", (e) => { e.stopPropagation(); document.getElementById("banner").classList.remove("on"); send({type: "click", id: "dismiss", label: "Dismiss"}); });
+const submit = () => { send({type: "submit", value: document.getElementById("q").value}); flash(`searched “${document.getElementById("q").value}”`); };
+document.getElementById("go").addEventListener("click", (e) => { e.stopPropagation(); submit(); });
+document.getElementById("q").addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+
+ws.onmessage = (m) => {
+  const msg = JSON.parse(m.data);
+  if (msg.type === "setup") {
+    document.getElementById("trial").textContent = `${msg.scenario} · trial ${msg.trial}`;
+    document.getElementById("shift").classList.remove("on");
+    document.getElementById("banner").classList.remove("on");
+    document.getElementById("q").value = ""; document.activeElement && document.activeElement.blur();
+    animate = !!msg.animate;
+    layout(msg);
+    let sent = false; const ready = () => { if (!sent) { sent = true; send({type: "ready", trial: msg.trial}); } };
+    requestAnimationFrame(() => requestAnimationFrame(ready)); setTimeout(ready, 120);
+  } else if (msg.type === "shift") {
+    document.getElementById("shift").classList.add("on");   // pushes every button down by 110 px
+    requestAnimationFrame(() => send({type: "shifted"}));
+  } else if (msg.type === "banner") {
+    document.getElementById("banner").classList.add("on");
+    requestAnimationFrame(() => send({type: "banner_shown"}));
+  } else if (msg.type === "blank") {
+    document.querySelectorAll(".btn").forEach(b => b.remove());
+    document.getElementById("trial").textContent = msg.text || "";
+    animate = false;
+  }
+};
+ws.onopen = () => send({type: "hello", w: screen.width, h: screen.height, dpr: devicePixelRatio});
+setInterval(() => { if (animate) { tick++; document.getElementById("ticker").textContent = `live · ${new Date().toLocaleTimeString()} · events ${tick * 7 % 1000}`; } }, 250);
+</script>
+</body>
+</html>

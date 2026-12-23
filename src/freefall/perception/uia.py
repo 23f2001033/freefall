@@ -213,9 +213,12 @@ class UiaIndex:
         for e in snap.elements:
             if e.role in ("text", "image"):
                 continue
-            name = set(normalize(e.name).split())
+            nn = normalize(e.name)
+            name = set(nn.split())
             if name and name - _MODIFIERS and name <= phrase and core <= name:
                 hits.append(e)
+            elif nn.replace(" ", "") == "".join(w for w in m.group(1).split() if w not in _MODIFIERS):
+                hits.append(e)  # ASR split a compound: "back up" -> Backup
         if len(hits) != 1:
             return None
         e = hits[0]

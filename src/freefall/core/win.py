@@ -59,3 +59,38 @@ def key_down(vk: int) -> bool:
     if not IS_WIN:
         return False
     return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def find_window(title_substr: str) -> int:
+    """First visible top-level window whose title contains `title_substr` (0 if none)."""
+    if not IS_WIN:
+        return 0
+    u = ctypes.windll.user32
+    found = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def cb(hwnd, _):
+        if u.IsWindowVisible(hwnd):
+            n = u.GetWindowTextLengthW(hwnd)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                u.GetWindowTextW(hwnd, buf, n + 1)
+                if title_substr.lower() in buf.value.lower():
+                    found.append(hwnd)
+                    return False
+        return True
+
+    u.EnumWindows(WNDENUMPROC(cb), 0)
+    return found[0] if found else 0
+
+
+def bring_to_front(hwnd: int) -> bool:
+    """Foreground a window despite focus-stealing prevention (the documented Alt-key trick)."""
+    if not IS_WIN or not hwnd:
+        return False
+    u = ctypes.windll.user32
+    u.ShowWindow(ctypes.c_void_p(hwnd), 9)  # SW_RESTORE
+    u.keybd_event(0x12, 0, 0, 0)  # Alt down
+    ok = bool(u.SetForegroundWindow(ctypes.c_void_p(hwnd)))
+    u.keybd_event(0x12, 0, 2, 0)  # Alt up
+    return ok

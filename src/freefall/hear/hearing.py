@@ -28,7 +28,7 @@ import numpy as np
 
 from ..config import MODELS_DIR, Config
 from ..core.telemetry import Telemetry, now
-from .asr import Transcriber, normalize
+from .asr import Transcriber, looks_actionable, normalize
 from .sources import SR, AudioSource
 from .turn import SmartTurn
 from .vad import WINDOW, SileroVad
@@ -188,7 +188,8 @@ class Hearing:
                         self.tel.instant("hear.turn_check", "listen", p=p, silence_ms=silence * 1000, text=text)
                         # Commit only if the audio model says "done" AND the words don't dangle.
                         # A dangling transcript waits for more speech or for max_silence.
-                        if p >= self.cfg.turn_threshold and not dangling(text):
+                        complete_words = not dangling(text) and looks_actionable(normalize(text))
+                        if (p >= self.cfg.turn_threshold or (pause_checked == 2 and complete_words)) and not dangling(text):
                             commit = (text, p)
                         elif normalize(text) != normalize(last_text):
                             last_text = text
