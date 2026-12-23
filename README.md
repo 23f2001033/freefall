@@ -1,6 +1,6 @@
 # Freefall
 
-**A voice-driven computer-use agent for Windows that acts in well under a second.** You speak, it looks at the screen and clicks, types or scrolls. Built for the Scogo AI internship challenge, *"Put OpenAI's SkyDive to Operation theater"*.
+**A voice-driven computer-use agent for Windows that starts working on your sentence before you finish it.** You speak, it looks at the screen and clicks, types or scrolls. Built for the Scogo AI internship challenge, *"Put OpenAI's SkyDive to Operation theater"*.
 
 The traditional loop is *wait for silence → screenshot → call the model → wait for the full reply → act → repeat*. Freefall runs **four concurrent loops** instead (observe, listen, infer, execute) and keeps the model off the critical path wherever it can:
 
@@ -10,6 +10,20 @@ The traditional loop is *wait for silence → screenshot → call the model → 
 - it checks every click against the live screen right before it fires, and follows a target that moved.
 
 The model is the same (Gemini 3.5 Flash-Lite) in every comparison.
+
+**Results** (real model, free-tier key, same audio for both agents; details in [BENCHMARKS.md](BENCHMARKS.md)):
+
+| | Traditional loop | Freefall |
+|---|---|---|
+| Trials completed, all scenarios | 27/33 | **33/33** |
+| Last word → first action, p50 | 2,230 ms | **1,609 ms** |
+| Model request sent, relative to the last word | +708 ms | **−605 ms** |
+| End of turn detected, same audio | 639 ms | **264 ms** |
+| Clicks off target when the layout moves mid-reply | 5 in 6 | **0 in 6** |
+| Model calls while waiting 20 s for a banner | 8 | **1** |
+| First action with a 450 ms model (scripted) | – | **644 ms** |
+
+The model's own time (1–7 s per reply on the free tier at peak) dominates the end-to-end numbers. The pipeline's share is what Freefall cuts.
 
 | | |
 |---|---|

@@ -181,3 +181,41 @@ def test_dangling_text_gate():
                 "If a popup shows up, close it.", "Open settings.", "Scroll down.", "Search for invoices."]
     assert [t for t in unfinished if not dangling(t)] == []
     assert [t for t in finished if dangling(t)] == []
+
+
+# watch: never miss a change that happened while the model was answering
+def test_watch_baseline_is_the_frame_the_model_saw_and_early_done_rearms():
+    from types import SimpleNamespace
+
+    from freefall.config import Config
+    from freefall.core.telemetry import Telemetry
+    from freefall.task import Task
+    from freefall.think.thinker import Thinker
+
+    async def go():
+        frames = LatestSlot()
+        seen = _frame(np.zeros((200, 300, 3), np.uint8), seq=1)  # what the model looked at
+        banner = np.zeros((200, 300, 3), np.uint8)
+        banner[150:190, 180:290] = 255
+        now_frame = _frame(banner, seq=2)  # the banner appeared while the model was answering
+        frames.publish(now_frame)
+        ex = SimpleNamespace()
+        th = Thinker(Config(), None, frames, ex, SimpleNamespace(subscribe=lambda f: None), Telemetry())
+        task = Task("when the banner appears, click dismiss")
+        watch = parse_line("watch [0, 0, 1000, 1000]")
+        watch.frame, watch.index_in_call = seen, 0
+        th._on_watch(task, watch)
+        assert th._watch.frame is seen  # so the next look at the screen sees the change at once
+
+        # A watch-woken call that answers "done" without acting is asked again, at most twice.
+        asked = []
+        th._start_call = lambda t, mode, note="": asked.append((mode, note))
+        th._watch_calls.add(7)
+        done = parse_line("done")
+        done.call_id, done.index_in_call, done.frame = 7, 0, seen
+        assert th._veto_done(task, done) and asked[-1][0] == "watch" and "replied done" in asked[-1][1]
+        assert th._veto_done(task, done) and not th._veto_done(task, done) and len(asked) == 2
+        done.call_id = 8  # an ordinary call's done is respected
+        assert not th._veto_done(Task("x"), done)
+
+    asyncio.run(go())

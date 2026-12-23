@@ -6,6 +6,7 @@ const { d, P, H1, H2, Bullet, Label, Table, Spacer, document, MUTED } = require(
 
 const N = JSON.parse(fs.readFileSync(path.join(__dirname, "numbers.json"), "utf8"));
 const v = (x, unit = " ms") => (x === null || x === undefined ? "pending" : `${x}${unit}`);
+const sv = (x) => (x === null || x === undefined ? "pending" : `${x > 0 ? "+" : x < 0 ? "\u2212" : ""}${Math.abs(x).toLocaleString("en-US")} ms`);
 
 function challenge(title, problem, solution, result) {
   const out = [H2(title), Label("Problem", problem[0])];
@@ -36,11 +37,13 @@ const body = [
   Table(
     ["Headline", "Traditional loop", "Freefall"],
     [
+      ["Successful trials (click, moving, correction, type)", v(N.e2e_traditional_success, ""), v(N.e2e_freefall_success, "")],
       ["Last spoken word \u2192 first action, p50 (real model)", v(N.e2e_traditional_p50_ms), v(N.e2e_freefall_p50_ms)],
       ["Last spoken word \u2192 first action, p90", v(N.e2e_traditional_p90_ms), v(N.e2e_freefall_p90_ms)],
       ["Actions within 1 s of the last word", v(N.e2e_traditional_under_1s, ""), v(N.e2e_freefall_under_1s, "")],
+      ["Model request sent, relative to the last word (p50)", sv(N.e2e_traditional_request_p50_ms), sv(N.e2e_freefall_request_p50_ms)],
       ["Last word \u2192 end of turn detected, p50 (same audio)", v(N.commit_fixed_p50_ms), v(N.commit_smart_p50_ms)],
-      ["Wrong clicks when the layout moves mid-generation", v(N.moving_wrong_clicks_traditional, ""), v(N.moving_wrong_clicks_freefall, "")],
+      ["Clicks off target when the layout moves mid-generation", v(N.moving_wrong_clicks_traditional, ""), v(N.moving_wrong_clicks_freefall, "")],
       ["Model calls while waiting 20 s for a banner", v(N.watch_calls_traditional, ""), v(N.watch_calls_freefall, "")],
     ],
     [4838, 2400, 2400]
@@ -244,6 +247,58 @@ const body = [
       "- The layout-shift test puts a same-label decoy in another colour on every layout. Without it, Freefall's accessibility fast path clicked without asking the model, so the shift never met a generating model and the test measured nothing.",
       "- Scoring bugs were fixed too. \u201cpopup\u201d against \u201cpop up\u201d was being counted as a recognition error.",
     ]
+  ),
+
+  H1("10. Running against the real model on a free key"),
+  P(
+    "The full benchmark ran on a free-tier Gemini key during US peak hours. The model's time to its first command varied from about 1 s to 7 s on near-identical requests, and it dominates every end-to-end number. " +
+      "The pipeline cannot make the model faster, so the honest measure of the pipeline is what it controls: at the median, Freefall sent its request " +
+      `${Math.abs(N.e2e_freefall_request_p50_ms)} ms before the last word, while the traditional loop sent it ${N.e2e_traditional_request_p50_ms} ms after. ` +
+      "Running for real also exposed problems that no scripted model had."
+  ),
+  ...challenge(
+    "Fifteen requests per minute",
+    [
+      "The free tier allows 15 generate requests per minute per model. Freefall makes two to three calls per command because of speculation, and a rejected request (HTTP 429) costs a round trip plus a retry delay of about a minute. The first pilot hit it within a few trials, and Google also returned 503 \u201chigh demand\u201d errors at peak.",
+    ],
+    [
+      "A client-side request budget and retries that never cost an action:",
+      "- A sliding 61-second window, shared by everything in the process that calls the same model. Required calls wait for a slot. Speculation and hedged requests only take a slot if three remain spare, so they never delay a real call.",
+      "- 503, 500 and 429 responses are retried before the first token, with backoff, so a retry never repeats an action.",
+      "- The connection is kept warm with metadata requests (`models.get`), which use no generate quota.",
+      "- The benchmark waits for enough free slots before each trial, so neither agent is penalised by the other's calls.",
+    ],
+    "No request was rejected in the end-to-end runs."
+  ),
+  ...challenge(
+    "Watching for a banner that had already appeared",
+    [
+      `The first full run failed 4 of 6 \u201cwhen the update banner appears, click dismiss\u201d trials. The timelines showed two separate causes. ` +
+        "First, the model sometimes took 4\u20135 s to answer `watch`, and the banner appeared 3 s after the instruction. The watch compared later frames with the screen at the moment it was armed, so it waited for a change that had already happened. " +
+        "Second, the model sometimes looked at the visible banner and replied `done` without clicking.",
+    ],
+    [
+      "Two fixes in the thinker:",
+      "- The watch's baseline is now the frame the model actually looked at. If the banner appeared while the model was answering, the watch fires at once.",
+      "- A call woken by the watch that replies `done` without acting is refused. The thinker asks again, at most twice, saying what was wrong: no action has been carried out; act if the condition is met, otherwise reply `watch`.",
+    ],
+    `Freefall's react trials after both fixes: ${v(N.react_success_freefall, "")} (traditional: ${v(N.react_success_traditional, "")}).`
+  ),
+  ...challenge(
+    "A correction spoken with a comma pause",
+    [
+      "In the pilot, \u201cclick filter, no wait, click export\u201d clicked Filter. The accessibility fast path resolved \u201cclick filter\u201d instantly, and the 200 ms safety window ended before the correction began. Measured, the synthesized voices pause 360\u2013440 ms at a comma.",
+    ],
+    ["The safety window became 550 ms: the longest comma pause plus about 60 ms for the voice detector to notice speech resuming. It costs nothing when the model is slower than 550 ms, which it almost always is."],
+    "Every correction trial in the full run clicked the corrected target."
+  ),
+  ...challenge(
+    "The graphics card disappeared mid-run",
+    [
+      "Partway through the night, DXGI capture failed with a null COM pointer. The laptop's NVIDIA GPU had crashed (\u201cGPU is lost\u201d until a reboot), and dxcam's import enumerates every adapter, so it failed before reaching the one still working.",
+    ],
+    ["On that failure, capture now tests each adapter and keeps only those that can create a device, then retries the import. The agent kept capturing on the integrated GPU."],
+    "The final run completed on the integrated GPU. CPU-bound stages ran up to twice as slowly that night, and BENCHMARKS.md shows both runs."
   ),
 
   H1("What I would do next"),

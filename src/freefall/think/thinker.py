@@ -59,6 +59,9 @@ class Watch:
 
 WATCH_NOTE = ("(You asked to be called when the watched region changed, and it just did. If the condition in the instruction "
               "is now met, carry out the rest of the instruction. If it is not met yet, reply watch again; do not reply done.)")
+DONE_NOTE = ("(You replied done, but no action of this instruction has been carried out yet. Look at the screenshot again. "
+             "If the condition is met, write the commands that carry out the rest of the instruction now, then done. "
+             "If it is not met yet, reply watch.)")
 
 
 class Thinker:
@@ -91,6 +94,9 @@ class Thinker:
         self._seen_commit = -1
         self._replan: tuple[Task, str] | None = None
         self._watch: Watch | None = None
+        self._watch_rect: dict[int, tuple[int, int, int, int] | None] = {}
+        self._watch_calls: set[int] = set()  # calls started because a watch fired
+        self._vetoes: dict[int, int] = {}  # task id -> early `done` replies refused
         self._task_utt: int = -1
         self.stats = {"calls": 0, "spec_started": 0, "spec_hit": 0, "spec_miss": 0, "spec_cancelled": 0, "fast_path": 0, "spec_skipped": 0}
         self._spec_skip: str | None = None
@@ -98,6 +104,7 @@ class Thinker:
         intents.subscribe(lambda st: self.poke())
         executor.on_replan = self._on_replan
         executor.on_watch = self._on_watch
+        executor.veto_done = self._veto_done
         executor.on_done = lambda task: self.poke()
 
     # wake-up sources
@@ -126,9 +133,31 @@ class Thinker:
             y0, x0, y1, x1 = cmd.region
             rect = (int(x0 / 1000 * frame.width), int(y0 / 1000 * frame.height), int(x1 / 1000 * frame.width), int(y1 / 1000 * frame.height))
         if frame is not None:
-            self._watch = Watch(task=task, frame=latest or frame, rect=rect)
-            self.tel.instant("watch.armed", "infer", task=task.id, rect=rect)
+            # Compare against the frame the model looked at, not the screen now. The model can take
+            # seconds to answer; if the banner appeared meanwhile, the watch must fire at once rather
+            # than wait for a change that has already happened. If this call already acted, its own
+            # clicks changed the screen, so start from the latest frame instead.
+            base = cmd.frame if (cmd.frame is not None and cmd.index_in_call == 0) else (latest or frame)
+            self._watch = Watch(task=task, frame=base, rect=rect)
+            self._watch_rect[task.id] = rect
+            self.tel.instant("watch.armed", "infer", task=task.id, rect=rect, behind=bool(latest and base.seq != latest.seq))
         self.poke()
+
+    def _veto_done(self, task: Task, cmd: Command) -> bool:
+        """A call woken by a watch that answers `done` without acting broke the rule in WATCH_NOTE.
+
+        Ending the task there would silently drop "…click dismiss". Keep watching instead."""
+        if cmd.call_id not in self._watch_calls or cmd.index_in_call != 0 or task.calls >= self.cfg.max_steps:
+            return False
+        n = self._vetoes.get(task.id, 0)
+        if n >= 2:  # asked twice already: accept it rather than loop
+            return False
+        self._vetoes[task.id] = n + 1
+        # Usually the condition *is* met and the model stopped one step short ("the banner appeared,
+        # done"). Ask once more, saying exactly what was wrong; it answers with the action or a watch.
+        self.tel.instant("watch.done_refused", "infer", task=task.id, call=cmd.call_id)
+        self._start_call(task, mode="watch", note=DONE_NOTE)
+        return True
 
     # the loop
     async def run(self) -> None:
@@ -319,6 +348,8 @@ class Thinker:
 
     def _start_call(self, task: Task, mode: str, note: str = "") -> None:
         call_id = next(self._ids)
+        if mode == "watch":
+            self._watch_calls.add(call_id)
         task.calls += 1
         at = asyncio.create_task(self._run_call(task, call_id, task.instruction, task.context, list(task.history), mode, note))
         self._calls[call_id] = (task, at)

@@ -317,12 +317,24 @@ def headline(main_rows: list[dict], watch: list[dict], idle: list[dict], hear: l
             out[f"e2e_{ag}_p50_ms"] = round(med(lat))
             out[f"e2e_{ag}_p90_ms"] = round(pct(lat, 90))
             out[f"e2e_{ag}_under_1s"] = f"{sum(x < 1000 for x in lat)} of {len(lat)}"
+        e2e = [r for r in main_rows if r["agent"] == ag and r["scenario"] in E2E]
+        if e2e:
+            out[f"e2e_{ag}_success"] = f"{sum(bool(r['success']) for r in e2e)} of {len(e2e)}"
+            req = [r["request_after_end_ms"] for r in e2e if r.get("request_after_end_ms") is not None]
+            if req:
+                out[f"e2e_{ag}_request_p50_ms"] = round(med(req))
         mv = [r for r in main_rows if r["agent"] == ag and r["scenario"] == "moving"]
         if mv:
             out[f"moving_wrong_clicks_{ag}"] = f"{sum(r['wrong_clicks'] + r['misses'] for r in mv)} in {len(mv)} trials"
         cw = [r["calls_waiting"] for r in watch if r["agent"] == ag and r.get("calls_waiting") is not None]
         if cw:
             out[f"watch_calls_{ag}"] = round(med(cw))
+        rx = [r for r in main_rows if r["agent"] == ag and r["scenario"] == "react"]
+        if rx:
+            out[f"react_success_{ag}"] = f"{sum(bool(r['success']) for r in rx)} of {len(rx)}"
+        ws = [r for r in watch if r["agent"] == ag]
+        if ws:
+            out[f"watch_success_{ag}"] = f"{sum(bool(r['success']) for r in ws)} of {len(ws)}"
     cpu = [r["cpu_pct_of_one_core"] for r in idle if r["agent"] == "freefall"]
     if cpu:
         out["idle_cpu_after_pct"] = round(med(cpu))

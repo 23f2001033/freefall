@@ -123,9 +123,12 @@ There are several layers, so a half-finished sentence is never executed:
   - a stable partial (speculation, at most one in flight);
   - a replan, when the model said `wait`, a target went stale, or a reply had no terminal command;
   - a watched region changing.
-- **"When X appears, do Y" is watched locally.** The model answers `watch [y0, x0, y1, x1]` and ends its turn. The observer's tile diff and a region comparison decide locally when that region changed. Only then is the model called again. A traditional loop has to keep re-asking the model whether X has appeared yet.
+- **"When X appears, do Y" is watched locally.** The model answers `watch [y0, x0, y1, x1]` and ends its turn. The observer's tile diff and a region comparison decide locally when that region changed. Only then is the model called again. A traditional loop has to keep re-asking the model whether X has appeared yet. Three details make it reliable:
+  - **The baseline is the frame the model saw**, not the screen when the reply arrives. A slow reply (4–5 s on a busy free tier) can arrive after X has already appeared. Comparing with the latest frame would then wait for a change that has already happened. This was the cause of most missed banners in the first full run.
+  - **It fires once the change has finished drawing**: when the screen has been quiet for `settle_ms`, or 400 ms after the change at most.
+  - **An early `done` is refused.** In 2 of 6 trials the model looked at the banner, replied `done` and stopped one step short of clicking. A call woken by the watch that replies `done` without acting has broken the instruction "never `done` before Y". So the thinker asks again, at most twice, saying exactly that: no action has been carried out; act if the condition is met, otherwise reply `watch`.
 - **Simple commands skip the model.** An unambiguous "click approve" resolves through the accessibility index with no model call.
-- **The connection stays warm, cheaply.** One 1-token request per 45 s of idleness keeps the HTTP/2 connection open. That costs about $0.0001 per hour.
+- **The connection stays warm for free.** After 45 s of idleness the client sends a metadata request (`models.get`). It keeps the HTTP/2 connection open, and costs no tokens and no generate quota.
 - **The prompt is cache-friendly.** The static system prompt comes first, so Gemini's implicit prefix caching applies.
 
 ## Component choices

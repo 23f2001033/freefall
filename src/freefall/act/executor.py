@@ -60,6 +60,7 @@ class Executor:
         self.on_replan: Callable[[Task, str], None] = lambda task, reason: None
         self.on_watch: Callable[[Task, Command], None] = lambda task, cmd: None
         self.on_done: Callable[[Task], None] = lambda task: None
+        self.veto_done: Callable[[Task, Command], bool] = lambda task, cmd: False
         self.on_say: Callable[[Task, str], None] = lambda task, text: None
         self.stats = {"dispatched": 0, "dropped_superseded": 0, "dropped_stale": 0, "relocated": 0, "guard_same": 0}
 
@@ -121,6 +122,8 @@ class Executor:
             return
         if op == "done":
             task.resolved_calls.add(cmd.call_id)
+            if self.veto_done(task, cmd):
+                return
             task.finish("done")
             self.tel.instant("task.done", "execute", task=task.id)
             self.on_done(task)

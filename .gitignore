@@ -17,3 +17,4 @@ bench/results/trace-*.json
 bench/results/smoke-*
 docs/challenges/node_modules/
 bench/results/all-*.log
+bench/results/pilot-*

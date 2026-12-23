@@ -10,7 +10,7 @@
   "e2e_freefall_under_1s": "3 of 24",
   "moving_wrong_clicks_traditional": "5 in 6 trials",
   "moving_wrong_clicks_freefall": "0 in 6 trials",
-  "watch_calls_traditional": 7,
+  "watch_calls_traditional": 8,
   "watch_calls_freefall": 1,
   "commit_fixed_p50_ms": 639,
   "commit_smart_p50_ms": 264,
@@ -19,5 +19,13 @@
   "pipeline_dispatch_nospec_p50_ms": 800,
   "pipeline_calls_per_utt": 2.69,
   "idle_cpu_before_pct": 57,
-  "idle_cpu_after_pct": 49
+  "idle_cpu_after_pct": 49,
+  "e2e_traditional_success": "18 of 24",
+  "e2e_traditional_request_p50_ms": 708,
+  "react_success_traditional": "6 of 6",
+  "watch_success_traditional": "3 of 3",
+  "e2e_freefall_success": "24 of 24",
+  "e2e_freefall_request_p50_ms": -605,
+  "react_success_freefall": "6 of 6",
+  "watch_success_freefall": "3 of 3"
 }

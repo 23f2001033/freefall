@@ -9,8 +9,8 @@
 | correction | **Freefall** | 6/6 | 1,662 ms | 4,890 ms | 0/6 | 1,665 ms | 3.2 | 0 | $0.47 |
 | type | Traditional | 6/6 | 1,971 ms | 4,042 ms | 0/6 | 2,512 ms | 1.0 | 0 | $0.37 |
 | type | **Freefall** | 6/6 | 2,944 ms | 5,122 ms | 0/6 | 2,953 ms | 2.2 | 0 | $0.47 |
-| react | Traditional | 5/6 | 4,995 ms | 6,955 ms | 0/5 | 8,628 ms | 2.7 | 0 | $0.98 |
-| react | **Freefall** | 2/6 | 2,718 ms | 3,707 ms | 0/2 | 5,564 ms | 1.7 | 0 | $0.60 |
+| react | Traditional | 6/6 | 4,353 ms | 6,553 ms | 0/6 | 7,878 ms | 2.5 | 0 | $0.96 |
+| react | **Freefall** | 6/6 | 2,697 ms | 4,793 ms | 0/6 | 5,722 ms | 2.7 | 0 | $1.18 |
 
 ## Ablation ladder
 | Configuration (cumulative) | Last word → first action p50 | p90 | Δ p50 vs previous | Success | Calls / trial |
@@ -25,8 +25,8 @@
 ## Waiting for a condition (watch)
 | Agent | Success | Model calls while waiting (p50) | Wait | Calls per minute of waiting | Reaction: banner → click p50 | Tokens / trial | $ / hour of waiting |
 |---|---|---|---|---|---|---|---|
-| traditional | 3/3 | 7 | 20 s | 21.0 | 2,068 ms | 9,483 | $0.46 |
-| freefall | 1/3 | 1 | 20 s | 3.0 | 5,519 ms | 2,493 | $0.07 |
+| traditional | 3/3 | 8 | 20 s | 24.0 | 5,154 ms | 10,048 | $0.56 |
+| freefall | 3/3 | 1 | 20 s | 3.0 | 2,926 ms | 3,912 | $0.08 |
 
 ## Idle
 | Agent | Duration | Model calls | Keepalive pings | Frames delivered by the OS | Frames published (changed) | Significant changes | CPU (% of one core) |
