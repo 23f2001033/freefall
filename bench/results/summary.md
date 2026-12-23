@@ -1,0 +1,2 @@
+- hearing fixed: p50 615 ms, p90 635 ms, n=20
+- hearing smart_turn: p50 197 ms, p90 217 ms, n=20

@@ -13,3 +13,5 @@ dist/
 build/
 .DS_Store
 ~$*.docx
+bench/results/trace-*.json
+bench/results/smoke-*

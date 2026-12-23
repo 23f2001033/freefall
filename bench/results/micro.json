@@ -1,0 +1,65 @@
+{
+  "capture_gdi_mss": {
+    "p50_ms": 41.017,
+    "p90_ms": 49.141,
+    "n": 20
+  },
+  "capture_dxgi_new_frame": {
+    "p50_ms": 3.677,
+    "p90_ms": 4.691,
+    "n": 182
+  },
+  "downscale_gray_1080p": {
+    "p50_ms": 1.76,
+    "p90_ms": 2.38,
+    "n": 30
+  },
+  "tile_diff": {
+    "p50_ms": 0.409,
+    "p90_ms": 0.423,
+    "n": 30
+  },
+  "png_encode_full_res": {
+    "p50_ms": 15.169,
+    "p90_ms": 22.487,
+    "n": 10
+  },
+  "jpeg_encode_1280_q80": {
+    "p50_ms": 6.147,
+    "p90_ms": 7.652,
+    "n": 30
+  },
+  "jpeg_bytes_kb": {
+    "value": 70
+  },
+  "guard_same": {
+    "p50_ms": 0.099,
+    "p90_ms": 0.108,
+    "n": 30
+  },
+  "guard_relocate": {
+    "p50_ms": 0.089,
+    "p90_ms": 0.09,
+    "n": 30
+  },
+  "vad_32ms_window": {
+    "p50_ms": 0.136,
+    "p90_ms": 0.367,
+    "n": 200
+  },
+  "smart_turn_check": {
+    "p50_ms": 42.899,
+    "p90_ms": 48.691,
+    "n": 30
+  },
+  "asr_final_decode_2s": {
+    "p50_ms": 80.081,
+    "p90_ms": 82.542,
+    "n": 10
+  },
+  "sendinput_move": {
+    "p50_ms": 0.147,
+    "p90_ms": 0.23,
+    "n": 50
+  }
+}

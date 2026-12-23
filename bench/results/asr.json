@@ -1,0 +1,26 @@
+{
+  "Nemotron 3.5 streaming 0.6B (160 ms chunks)": {
+    "type": "streaming",
+    "chunk_compute_ms_p50": 133.1,
+    "final_transcript_after_speech_end_ms_p50": 353,
+    "correct": "6/6",
+    "rtf_est": 0.83
+  },
+  "Kroko streaming zipformer": {
+    "type": "streaming",
+    "chunk_compute_ms_p50": 57.6,
+    "final_transcript_after_speech_end_ms_p50": 907,
+    "correct": "6/6",
+    "rtf_est": 0.18
+  },
+  "Moonshine v2 base": {
+    "type": "offline (incremental re-decode)",
+    "final_decode_ms_p50": 69.3,
+    "correct": "6/6"
+  },
+  "Parakeet TDT 110M (chosen)": {
+    "type": "offline (incremental re-decode)",
+    "final_decode_ms_p50": 55.3,
+    "correct": "6/6"
+  }
+}
