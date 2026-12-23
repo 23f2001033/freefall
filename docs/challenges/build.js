@@ -159,6 +159,16 @@ const body = [
       "A stale verdict now cancels that task's in-flight calls immediately, which also stops paying for their remaining tokens. The thinker is level-triggered: every call end and every cancellation pokes it, and it re-reads the whole state instead of reacting to one event.",
     ]
   ),
+  ...challenge(
+    "Two buttons with the same label",
+    [
+      "The guard searches in grayscale, and normalized correlation ignores fill colour. With a blue and a red Export button side by side, both matched equally well, so the guard called it ambiguous and replanned. That was safe, but it cost one more model call.",
+    ],
+    [
+      "Grayscale still finds the candidates. When the best two score about the same, both are compared with the planned patch in full colour, and only a clear difference picks one. Two truly identical buttons still replan.",
+    ],
+    "With a decoy right beside the target and a 110 px shift, 80 of 80 targets were followed, up from 54 of 80. On a rendered text page, none went to a wrong spot."
+  ),
 
   H1("6. The user changes the instruction mid-sentence (Q3)"),
   ...challenge(
@@ -229,6 +239,7 @@ const body = [
       "- A local web arena with seeded, randomized layouts reports ground truth over a WebSocket: which button was clicked, what was searched.",
       "- Every utterance is synthesized once and streamed in real time through each agent's own hearing pipeline via a virtual microphone. The last-word timestamp is the exact instant the last voiced sample plays.",
       "- Both agents use the same model, prompt, image size, speech recogniser and input code. An ablation ladder switches on one optimisation at a time, so each mechanism's contribution is measured on its own.",
+      "- The layout-shift test puts a same-label decoy in another colour on every layout. Without it, Freefall's accessibility fast path clicked without asking the model, so the shift never met a generating model and the test measured nothing.",
       "- Scoring bugs were fixed too. \u201cpopup\u201d against \u201cpop up\u201d was being counted as a recognition error.",
     ]
   ),

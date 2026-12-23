@@ -38,7 +38,7 @@ It shares none of Freefall's optimizations, and nothing about it is artificially
 
 *Scenarios, 6 trials each, traditional vs Freefall:*
 - **click**: click a named button; half the trials have a same-label decoy in another color, so vision is required;
-- **moving**: the layout shifts 110 px down 120 ms after the model request goes out (Q2);
+- **moving**: the layout shifts 110 px down 120 ms after the model request goes out (Q2). Every trial has a same-label decoy in another colour, so the accessibility fast path cannot skip the model and the shift always lands mid-generation;
 - **correction**: "click X, no wait, click Y" (Q3);
 - **type**: "search for …", which needs a click, typing and Enter;
 - **react**: "when the update banner appears, click dismiss", with reaction time measured from the banner appearing.
@@ -134,6 +134,11 @@ The "no speculation, after" commit median (269 ms) ran while another workload co
 - **Shifted targets:** 37–39 of 40 were followed to exactly the right offset at each shift. Shifts were 110 px down, 37 px up, and 23 px down / 41 px left.
 - **Unchanged verdicts:** the remaining points sat on repetitive code-editor text that looks the same after the shift, so the guard correctly said "unchanged".
 - **Vanished targets:** all 40 were marked stale and replanned.
+
+**Same-label decoy next to the target** (80 synthetic layouts, 110 px shift, decoy directly beside, above or below):
+- **Before the colour tie-break:** 54 of 80 were followed. The other 26 were marked ambiguous and replanned. That was safe, but each cost another model call.
+- **After:** all 80 were followed to the right button.
+- On a rendered text page (60 points, 110 px shift), 58 were followed, 2 were judged unchanged, and none went to a wrong spot.
 
 Re-localization went from 13–17 ms with an exhaustive search to about 5 ms with coarse-to-fine matching.
 

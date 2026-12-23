@@ -88,11 +88,12 @@ Each pointer command carries the exact frame the model looked at, plus its task 
    - **Unchanged** (mean absolute difference ≤ 6): click as planned, ~0.1 ms.
    - **Changed:** search a ±320 px window for the old patch, coarse-to-fine. The match is correlated at half resolution, then the best two peaks are re-scored at full resolution.
      - If the best score is ≥ 0.86 and the best other location is at least 0.04 lower, the target **moved**: click where it is now. That takes ~4–5 ms and **no model call** (scrolls, banners pushing content down, reflows).
+     - If two spots score about the same, as two "Export" buttons in different colours do, **colour decides**. Grayscale correlation ignores fill colour, so both candidates are compared with the planned patch in full colour. Only a clear difference counts.
      - Otherwise the target is **stale**: drop the command, cancel the rest of that model stream (its remaining coordinates refer to a screen that no longer exists), and replan on a fresh frame.
    - A patch too flat to track is treated as stale, never guessed.
 4. **Accessibility elements.** `click #12` refers to an element in the UI Automation snapshot that was in the prompt. It is **re-resolved against the live accessibility tree** at execution time, so the click goes to where the element is *now*, or the command goes stale if it's gone ([perception/uia.py](src/freefall/perception/uia.py)).
 
-The benchmark's *moving* scenario pushes the whole layout down by 110 px, 120 ms after the model request goes out, which is while the coordinates are being generated.
+The benchmark's *moving* scenario pushes the whole layout down by 110 px, 120 ms after the model request goes out, which is while the coordinates are being generated. Its layouts include a same-label decoy in another colour, so the accessibility fast path cannot answer and the model has to look.
 
 ### Q3. The user changes the instruction mid-sentence
 
