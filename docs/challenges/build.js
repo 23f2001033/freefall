@@ -10,6 +10,7 @@ const v = (x, unit = " ms") => (x === null || x === undefined ? "pending" : `${x
 function challenge(title, problem, solution, result) {
   const out = [H2(title), Label("Problem", problem[0])];
   problem.slice(1).forEach((t) => out.push(P(t)));
+  if (solution[0].startsWith("- ")) throw new Error(`"${title}": the solution needs a lead sentence before its bullets`);
   out.push(Label("Solution", solution[0]));
   solution.slice(1).forEach((t) => out.push(t.startsWith("- ") ? Bullet(t.slice(2)) : P(t)));
   if (result) out.push(Label("Result", result));
@@ -125,6 +126,7 @@ const body = [
       "Queueing frames for a slow consumer grows memory and latency without bound, and the model ends up looking at the past.",
     ],
     [
+      "Keep only the newest frame, and do work only when the screen changes:",
       "- **DXGI Desktop Duplication** returns a frame only when the desktop changed. A static screen costs nothing, and a grab takes 3.7 ms against 41 ms for a GDI screenshot.",
       "- Each new frame is downscaled and diffed in a 16\u00D716 tile grid in under 1 ms. It is published only if a tile changed, and the grid records **where** it changed.",
       "- Frames go into a **single-slot, versioned mailbox**. Publishing overwrites the value, and readers take the newest one or wait for a newer version. Nothing can back up.",
@@ -209,6 +211,7 @@ const body = [
     "Pixels, overlays and focus",
     ["Several Windows details broke clicks or measurements in non-obvious ways."],
     [
+      "One fix for each:",
       "- **DPI scaling.** At 125% scaling, the capture returned physical pixels while the input APIs expected logical ones, so every click landed off target. Fix: per-monitor DPI awareness v2 at process start, with physical pixels end to end.",
       "- **The overlay.** The status overlay must not appear in the agent's own screenshots, so it is excluded from capture. It also has to be click-through, otherwise a click aimed at whatever lay under it would hit the overlay. Excluded windows are invisible to screen recorders too, so a recordable mode keeps it visible and paints its rectangle flat in the agent's frames instead.",
       "- **Background throttling.** The benchmark browser throttled rendering when it was not in front, and the harness timed out. Fix: Chromium flags that disable occlusion throttling, a timer fallback, and bringing the window to the front.",
@@ -222,6 +225,7 @@ const body = [
       "Numbers from simulated models or desktops do not mean much, and a human speaker cannot repeat a sentence identically for both agents.",
     ],
     [
+      "Ground truth from the page, identical audio for both agents, and one change at a time:",
       "- A local web arena with seeded, randomized layouts reports ground truth over a WebSocket: which button was clicked, what was searched.",
       "- Every utterance is synthesized once and streamed in real time through each agent's own hearing pipeline via a virtual microphone. The last-word timestamp is the exact instant the last voiced sample plays.",
       "- Both agents use the same model, prompt, image size, speech recogniser and input code. An ablation ladder switches on one optimisation at a time, so each mechanism's contribution is measured on its own.",

@@ -1,5 +1,7 @@
 # Freefall: build plan
 
+> Written at the start of the build (23 Dec 2026). Rows marked *Changed after measuring* record where measurement changed the plan. The current design is in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
 A sub-second, voice-driven computer-use agent for Windows, built for the Scogo AI internship challenge ("Put OpenAI's SkyDive to Operation theater").
 Deadline: 25 Dec 2026, 18:00 IST.
 
@@ -52,6 +54,7 @@ Every choice below was picked as the production-grade option for this machine: W
 | Microphone | `sounddevice` (PortAudio), 16 kHz mono, 20 ms blocks | PyAudio | Maintained, callback-based, low-latency WASAPI. |
 | Voice activity | **Silero VAD** (ONNX) | WebRTC VAD, energy threshold | The industry default for voice agents. Robust to noise. About 1 ms per 32 ms window. |
 | Streaming ASR | **NVIDIA Nemotron 3.5 ASR Streaming 0.6B** (int8, 160 ms chunks) via **sherpa-onnx** | faster-whisper (re-decode loops), Vosk, cloud STT | July 2026 state-of-the-art open streaming ASR. Cache-aware streaming gives true partials every 160 ms, and the final text is ready at the endpoint with no re-decode. Local: no network round trip, no key, no cost. |
+| ↳ *Changed after measuring* | **NVIDIA Parakeet TDT 110M** (int8, sherpa-onnx), re-decoded incrementally on a worker thread | Nemotron streaming, Kroko zipformer, Moonshine v2 (bench/asr_bench.py) | On this CPU, Nemotron needed 133 ms per 160 ms chunk (RTF 0.83) and delivered the final text 353 ms after speech ended. Parakeet re-decodes a whole utterance in 55 ms, so decoding at the start of a pause overlaps the turn check. |
 | End of turn | **Smart Turn v3.2** (Pipecat, ONNX, ~8 MB) on top of VAD silence | Fixed silence timeout (what every competitor uses) | A semantic, audio-native turn classifier at about 10 ms on CPU. Commits about 150–250 ms after a complete sentence, but waits through "click the… uh…". This is the largest latency cut after hiding the model. |
 | Vision-language model | **Gemini 3.5 Flash-Lite** (minimal thinking) via official `google-genai` async streaming | Gemini 3.6 Flash, Claude Haiku 5.5, GPT, local VLM | Google's fastest model, natively trained to point (0–1000 coordinates), cheap ($0.30 per million input tokens), supports computer use. The *same* model runs in every benchmark row. |
 | Model transport | One persistent, pre-warmed HTTPS/2 client, static prompt prefix for implicit caching, streamed output | New connection per call | Removes the TCP and TLS handshake from the critical path. Streaming lets commands execute before the response ends. |
@@ -127,7 +130,7 @@ Every choice below was picked as the production-grade option for this machine: W
 |---|---|
 | Gemini latency is high or variable on the account tier | Speculation hides it. Hedged requests cut the tail. Report honestly with percentiles. Fast path for unambiguous commands. |
 | DXGI fails on the hybrid Intel/NVIDIA laptop | Probe both adapters. Fall back to `mss`. |
-| Nemotron ASR too slow on CPU | Larger chunk size (320 ms), or use the GPU, or fall back to a smaller streaming model. |
+| Nemotron ASR too slow on CPU | **Happened.** Switched to Parakeet TDT 110M with incremental re-decoding (see the component table). |
 | UIA is slow or empty for some apps (Chromium/Electron) | Strict time budget, foreground window only, vision fallback. Chromium exposes UIA once a client queries it. |
 | DPI mismatch between capture and input | Per-monitor DPI awareness v2 set at process start. Coordinates kept in physical pixels end to end. |
 | Benchmarks hijack the mouse | Arena runs in a dedicated window. The author is told before runs. A failsafe hotkey stops the agent. |
